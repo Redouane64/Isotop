@@ -69,7 +69,7 @@ For a whole game, read the [map](../examples/last-train/maps/start.map) of `exam
 
 These shapes, from `box` to `hull`, also take:
 
-- `turn ANGLE`, `pitch ANGLE`, `roll ANGLE`: turns and tilts the shape around its own middle (around Z, Y and X). A `hull` has none of these.
+- `turn ANGLE`, `pitch ANGLE`, `roll ANGLE`: turns and tilts the shape around its own middle (around Z, Y and X), in degrees. A positive `turn` goes counter-clockwise seen from above, so its +X side turns towards +Y. A positive `pitch` lowers its +X side and lifts its -X side. A positive `roll` lifts its +Y side and lowers its -Y side. With several of them, `roll` comes first, then `pitch`, then `turn`. Models turn the same way. A `hull` has none of these.
 - `tile SIZE`: how many metres one copy of the texture covers. It is 2 unless given. `tile-v SIZE` sets a different vertical size.
 - `fit`: stretches the texture over each side exactly once.
 - `shift U V`: moves the texture by `U` and `V` copies along each side, for lining up ladders, stripes and panels. The tool **Paint** of the editor [changes these with the mouse](editor.md#build-with-the-mouse).
@@ -180,7 +180,7 @@ Players see the sky wherever nothing else is. By itself it has the `color` of it
 | `horizon R G B` | The color at the horizon. A darker shade of it is seen below, where the map has no ground. |
 | `texture NAME` | A picture that goes around the horizon, such as mountains and clouds |
 
-The picture is 360 degrees wide, so its left and right edges must fit together. Its lower edge is the horizon, and its middle is where `facing` is 0. One that is four times as wide as high reaches up to the top. Where it is transparent, the colors and the sun show through, and its upper quarter fades out by itself. `examples/crossfire/tools/make_sky.py` makes one.
+The picture is 360 degrees wide, so its left and right edges must fit together. Its lower edge is the horizon, and its middle is where `facing` is 0, which is +X. It runs as someone sees it who looks there: what is left in the picture is on their left, so a quarter of the width left of the middle is +Y, a quarter right of it is -Y, and both edges meet at -X. One that is four times as wide as high reaches up to the top. Where it is transparent, the colors and the sun show through, and its upper quarter fades out by itself. `examples/crossfire/tools/make_sky.py` makes one.
 
 ## Light
 
@@ -235,7 +235,7 @@ A `ladder` is the space in front of the rungs, where a player holds on. It is no
     box min -4 -4 -2.2  max 4 4 -2  texture tiles                   # the bottom
     water min -4 -4 -2  max 4 4 -0.3  texture water
 
-`water` fills a box, whose upper side is the surface. It is no shape: players and things fall through it, and it shows only its surface, from above and from below. The walls and the bottom around it are boxes.
+`water` fills a box, whose upper side is the surface. `texture water` is the engine's own, which needs no file: plain and see-through, so that the bottom shows. A project replaces it with a [material](materials.md) called `water`, or uses another name. A picture `textures/water.png` of the project without such a material is shown as it is, like any other, so it is not see-through. It is no shape: players and things fall through it, and it shows only its surface, from above and from below. The walls and the bottom around it are boxes.
 
 | | |
 |---|---|
@@ -574,6 +574,8 @@ Each `follower` goes where its `leader` goes, but further behind on the same pat
 - **All or nothing:** if someone in the way of one wagon has no room, all of them stay, and go on together.
 - **On an open path**, the train stops early enough that every wagon stays on it. So leave room for the whole train behind its first stop, and after its last one.
 - **In the game**, a script takes a wagon off with `set(wagon, "leader", nil)`. It rolls on and brakes as gently as its train does, and those that follow it do the same. `set(wagon, "leader", train)` puts it on again, at the distance they have then. If the leader is removed, its followers brake too.
+- **A script can drive** shapes of a type of its own instead of a `train`. On a closed path, [`follow_path`](script-functions.md#follow_path) without a distance goes round and round, backwards with a negative speed, until another call says where to stop. [`path_speed`](script-functions.md#path_speed) tells how fast they are, and [`path_closed`](script-functions.md#path_closed) whether a path is closed.
+- **To begin anew**, [`put_on_path`](script-functions.md#put_on_path) puts such shapes somewhere else on a path at once, with all their wagons. Nobody is taken along: riders stay where they are and fall to the ground, and a wagon waits to appear where a player stands.
 - **Between two wagons**, players can step from one to the next if the gap is less than about 0.8 metres. In a bend, it gets wider at the outer side and narrower at the inner side. Whoever falls into it is pushed along or stops the train.
 
 `compile-map` lists wagons that are in each other, if the path leads along the X or Y axis there (a load that stands on its wagon, or something beside it, is not in it), a path that is too short for its train, wagons that follow each other in a circle, and a leader without a path.
@@ -590,6 +592,7 @@ Draw a path for each way that a train can take, and let them lie on each other w
 - **It changes as soon as all of it, with every wagon, is where both paths are the same.** Until then it goes on along its old path, so nothing happens if it is already past the points, and a train on a closed path takes the other way on its next round. If the paths are the same nowhere, it never changes.
 - **The same** is what is less than 1 cm apart and leads the same way, so give both paths the same points and radii there. The shared part must be longer than the train, and some metres more, so that players far away hear in time which way it takes.
 - **Back again** works too, also for a train that goes backwards: where the paths come together, it returns to the first one.
+- **Rails** are needed only once where the paths are the same. [`lay`](commands.md#change-a-path) leaves them out there for the second path by itself. By hand, give one of them `from` and `to`.
 - **Stops** belong to one path. Put one on each path for a station where trains on both are to stop.
 - **Shapes that `follow_path` moves** change in the same way. [`path_shared`](script-functions.md#path_shared) tells whether they can, because otherwise they are put on the nearest place of the other path at once.
 
@@ -597,7 +600,14 @@ Nothing about rails or levers is built in: the lever, a signal and blades that m
 
 #### What is checked
 
-`compile-map` lists a `path` that doesn't exist, a train, a follower or a stop more than 5 metres away from its path, a path that is shorter than `axles`, and a bend whose radius is smaller than `axles`. It also tries the whole path, and says where the shapes of the train would go through others: `the train goes through the shape on line 41 from 12.3 m to 14.0 m on its path "rails", first near 12.3 0 0`. Its own rails don't count, nor anything less than 5 cm deep, or shapes that move. Such a train passes through the wall in the game, but the players in it can't. It only tries the path that the train begins on. To try another one that it can switch to, name that as its `path` for a moment.
+`compile-map` lists a `path` that doesn't exist, a train, a follower or a stop more than 5 metres away from its path, a path that is shorter than `axles`, and a bend whose radius is smaller than `axles`. It also tries the whole path, and says where the shapes of the train would go through others: `the train goes through the shape on line 41 from 12.3 m to 14.0 m on its path "rails", first near 12.3 0 0`. Its own rails don't count, nor anything less than 5 cm deep, or shapes that move. Such a train passes through the wall in the game, but the players in it can't.
+
+- **A train** is always tried, and so is every other type that says itself where it goes. An entity with shapes and a `path` whose type comes from a script is tried if that script calls [`follow_path`](script-functions.md#follow_path) or [`put_on_path`](script-functions.md#put_on_path) anywhere. It then goes from one end of the path to the other, turns as `follow_path` does by itself, and takes `axles` and `faces` from properties with these names if the type has them. Any other type is not tried, because its `path` can mean something else, such as the track that a barrier stands across.
+- **Other paths that it can take** are tried too, if something can lead it there: each one that is the same as its own, as [switching tracks](#switch-tracks) needs it, somewhere with room for the whole train, and from there each one that is the same as that. The warning then says `on another path that it can take, "side"`. The rails of all these paths don't count.
+- **Something can lead it there** if a script names the path in `set(train, "path", "side")`, `follow_path` or `put_on_path`; with `self` as the entity, that counts only for the type of that script. It also can if another entity names the train in a property and the path in one that [means a path](script-functions.md#means), such as a lever with `train engine  branch side`, and the script of its type sets a `path`. Two trains that only share a track, with nothing to switch them, are each tried on their own path alone.
+- **A path that shares no track with it** is only tried if the entity names it in another property that [means a path](script-functions.md#means), such as a `siding` of a type of your own.
+- **What scripts work out while the game runs** is not found out, such as the name of a path that one puts together. To try such a path, name it as the `path` for a moment.
+- **At most 10 places** are listed for one entity and 60 for the map. A last warning then says that some were left out.
 
 This draws a closed path, lays rails, and puts a small train and a stop on them:
 
@@ -711,7 +721,7 @@ Whoever enters the area is at the `exit` at once. Others see them disappear and 
 |---|---|---|
 | `speed` | 2.5 | How fast one player pushes it, in metres per second, up to 20 |
 | `carry` | `false` | Whether players pick it up instead of pulling it |
-| `throw_action` | `throw` | The [action of the game's own](controls.md) that throws it. In a game without this action, players can only set it down |
+| `throw_action` | `throw` | The [action of the game's own](controls.md) that throws it. In a game without this action, players can only set it down. `compile-map` warns if the map writes a name that the controls don't have |
 | `throw` | 8 | How fast it flies when thrown, in metres per second, up to 30 |
 | `floats` | `true` | Whether it floats in [water](#water) or sinks |
 | `turns` | `false` | Whether it turns freely, [as below](#things-that-tip-over-and-roll) |
@@ -841,7 +851,7 @@ Players slide down steeper slopes. Where such slopes meet and hold a player from
 
 ## Textures
 
-`bricks`, `concrete`, `crate`, `lamp`, `metal`, `planks` and `tiles`. The engine draws these by code. `lamp` [shines](#light). In a project, `texture wall` means the [material](materials.md) `materials/wall.toml`, which can make it transparent, glowing or moving. Without such a file it shows the picture `textures/wall.png`, and a file called `bricks.png` replaces the engine's `bricks`. The game shows a changed file at once. A missing or broken one shows a pink and black pattern, and `compile-map` lists it.
+`bricks`, `concrete`, `crate`, `lamp`, `metal`, `planks`, `tiles` and `water`. The engine draws these by code. `lamp` [shines](#light), and `water` is plain, blue and see-through, for [water](#water). In a project, `texture wall` means the [material](materials.md) `materials/wall.toml`, which can make it transparent, glowing or moving. Without such a file it shows the picture `textures/wall.png`, and a file called `bricks.png` replaces the engine's `bricks`. In the same way, `materials/water.toml` replaces the engine's water by that of the game, and so does `textures/water.png`, which is not see-through without a material. The game shows a changed file at once. A missing or broken one shows a pink and black pattern, and `compile-map` lists it.
 
 ## Groups
 

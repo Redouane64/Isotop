@@ -103,14 +103,15 @@ Press Ctrl+C to turn it off. The next time, both are new, so change the settings
 - It can do the same with menus, controls, settings, translations, scripts, materials and `isotope.toml`: [`read-file`, `write-file`, `edit-file` and `undo-file`](commands.md#change-menus-settings-and-scripts). `screenshot-menu` shows it what a menu looks like, and [`try-menu`](commands.md#press-buttons-in-menus) presses its buttons, such as to check that **Play** starts the game. `list-scripts` says which scripts a map uses.
 - It can [rename, copy and delete](commands.md#rename-copy-and-delete) maps, groups and these files. What names a renamed file in `isotope.toml` and the menus follows. Deleting needs your permission.
 - It can translate a game: [`list-texts`](translations.md#find-what-is-missing) says what is missing.
-- Screenshots come back as images, each after the name of its file and in the order of the result. They are also saved in the project.
+- Screenshots come back as images, each after its name and in the order of the result. With an `output`, they are also saved in the project, in a new folder if it names one. Without, no file is left behind, and the picture is called `picture`, or `also[0].picture` for the first of `also`. `size` makes them smaller, and `menu` shows a [menu open over the game](commands.md#pictures-of-a-game-that-plays).
 - `list-materials` with `pictures`, such as `["crate", "tiles"]`, shows it up to 16 materials as small pictures, each after its name. Squares are behind what is see-through.
 - It can see [what you see](#show-an-agent-what-you-mean) in the window of the editor, and [show you something](#let-an-agent-show-you-something) there.
 - Errors name the file, the line and the fix, as on the command line.
+- Several agents can work in one project. `write-files` writes a menu and its scripts in one call, all or none. `import-models` without `model` skips Blender files that changed in the last 5 seconds, so one agent does not import what another is still saving. `delete-file` removes the pictures that `screenshot` left, if you allow it.
 - `import-models` makes models from Blender files with the Blender on your computer. It needs no permission: scripts in the files never run, and only models that it made itself are replaced.
 - Commands run one at a time.
 
-Commands reach only [the project that the agent works on](#which-project-it-works-on). Everything else is refused, also through `..` or a link: other projects, new projects, and pictures outside the project's folder. The engine's own maps can be used too, because they are built into the program.
+Commands reach only [the project that the agent works on](#which-project-it-works-on). Everything else is refused, also through `..` or a link: other projects, new projects, and pictures outside the project's folder. The only exception is [`copy-from-project`](commands.md#copy-from-another-project), which copies files out of another project in the same folder into this one. It never changes that project, follows no links in it, and leaves there [what is never copied](commands.md#copy-from-another-project): its logs, names that start with a dot, and the key, bans and settings of its server. The engine's own maps can be used too, because they are built into the program.
 
 A command that can't be undone runs only if you [allow it](#allow-or-refuse-a-command). `delete-file` always needs it, and `remove-package` if something still uses the package. Commands of modules can need it too.
 

@@ -101,6 +101,7 @@ impl Server {
         swap(&mut next.downloads, &mut self.downloads);
         swap(&mut next.wave, &mut self.wave);
         next.allow_cheats(self.allows_cheats);
+        next.explains_use = self.explains_use;
         next.malformed = self.malformed;
         next.flood_until = self.flood_until;
         next.now = self.now;

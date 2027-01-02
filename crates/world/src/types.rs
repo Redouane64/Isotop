@@ -321,6 +321,11 @@ impl EntityType {
         self
     }
 
+    /// Whether [`tours`](Self::tours) was called.
+    pub fn can_tour(&self) -> bool {
+        self.tour.is_some()
+    }
+
     /// Says which light it gives in the map as it was made, for an editor that shows it
     /// without running the game. The logic has to give the same one with
     /// [`World::set_light`]. None for one that is dark at first.

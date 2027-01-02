@@ -66,10 +66,11 @@ Changes the project.
 | `steps[].points[].add.after` | a whole number of at least 0 or null | `null` | The point that it comes after. 0 is the start, and the last one counts unless given. |
 | `steps[].points[].remove` | an object | required | Removes a point. A path keeps at least 2, or 3 if it is closed. |
 | `steps[].points[].remove.point` | a whole number of at least 0 | required | Its number. The first point is 1. |
-| `steps[].lay` | an object or null | optional | Only for paths: adds a ready set of lines that follow them, such as rails with sleepers. |
+| `steps[].lay` | an object or null | optional | Only for paths: adds a ready set of lines that follow them, such as rails with sleepers. Where a path is the same as another one that has the same lines already, as at a switch, it gets none, so nothing lies there twice. |
 | `steps[].lay.set` | text | required | rails, road, tunnel, or a group of the project with one path and what follows it, such as groups/fence.group. |
 | `steps[].lay.width` | a number from 0.01 to 100.0 or null | `null` | From the left to the right side, in metres. That of the set unless given. |
 | `steps[].lay.materials` | an object (each value: text) | `{}` | Other materials for those of the set, such as {"metal": "steel"}. rails have metal and planks, a road concrete and tiles, and a tunnel concrete and bricks. |
+| `steps[].lay.height` | a number from -100.0 to 100.0 | `0.0` | How far above the path the set lies, in metres. Below it if negative. 0 is for a path on the ground. rails are 0.2 high, so -0.2 is for a path along their tops. |
 | `steps[].put_on` | an object or null | optional | Puts trains and their shapes on a path, turned along it, and stops at the nearest place on it. For shapes that are no entity yet, use make_entity before. |
 | `steps[].put_on.path` | text | required | The name of the path. The entity gets it too. Its shapes go to the nearest place on it. |
 | `steps[].put_on.height` | a number or null | `null` | How far their lower side is above the path, in metres. Unless given, they stand on what lies along it, such as rails. |
@@ -199,6 +200,51 @@ Changes the project.
 | `warnings[].message` | text | What is wrong. |
 | `warnings[].fix` | text or null | What to do about it, if that is known. |
 
+## copy-from-project
+
+Copies files, or folders with all that is in them, from another project beside this one into this project, under the same names: such as a menu and its scripts. Either copies all or nothing. Replaces a file only with replace, and then nothing brings the old one back. Follows no links, and leaves out logs, names that start with a dot, and the key, bans and settings of a server. At most 2000 files and 256 MiB.
+
+Changes the project.
+
+| Input | Value | Default | Description |
+| --- | --- | --- | --- |
+| `folder` | text | required | Name of the folder of the project that gets the files. |
+| `from` | text | required | Name of the folder of the project that has them. It stays as it is. |
+| `files` | a list from 1 to 100 items (each: text) | required | The files and folders in that project, such as menus/chat.toml or view-scripts. Not isotope.toml, logs, links, names that start with a dot, or server.key, bans.toml and server.toml. In a folder, those are left out. |
+| `replace` | true or false | `false` | Whether to replace files that this project has already. Otherwise they stop the copy. |
+
+| Result | Value | Description |
+| --- | --- | --- |
+| `files` | a list (each: an object) | The files that this project has now, sorted by name. |
+| `files[].file` | text | The file. |
+| `files[].replaced` | true or false | Whether it took the place of one that was there. |
+| `warnings` | a list (each: an object) | First what was left out of the folders and why, such as a link. Then what does not work with the files yet, such as names of files that were not copied. At most 20. |
+| `warnings[].file` | text | The map, a script, or another file such as a material. |
+| `warnings[].line` | a whole number of at least 0 or null | Line in the file, if it is known. |
+| `warnings[].message` | text | What is wrong. |
+| `warnings[].fix` | text or null | What to do about it, if that is known. |
+
+## copy-project
+
+Makes a new project with all files of another one beside it, without its logs, its versions for undo, its links, and the key, bans and settings of a server. Never changes an existing folder. At most 2000 files and 256 MiB.
+
+Changes the project.
+
+| Input | Value | Default | Description |
+| --- | --- | --- | --- |
+| `folder` | text | required | Name of the new folder. |
+| `from` | text | required | Name of the folder of the project to copy. It stays as it is. |
+| `name` | text or null | `null` | Name of the new game. That of the other one unless given. |
+
+| Result | Value | Description |
+| --- | --- | --- |
+| `files` | a list (each: text) | The files in the new folder, sorted by name. |
+| `warnings` | a list (each: an object) | What was left out and why, such as a link or the key of a server. Not the logs and the names that start with a dot. At most 20. |
+| `warnings[].file` | text | The map, a script, or another file such as a material. |
+| `warnings[].line` | a whole number of at least 0 or null | Line in the file, if it is known. |
+| `warnings[].message` | text | What is wrong. |
+| `warnings[].fix` | text or null | What to do about it, if that is known. |
+
 ## create-map
 
 Adds a new map to a project. Refuses one with mistakes, and never replaces a file.
@@ -239,7 +285,7 @@ Changes the project.
 
 ## delete-file
 
-Deletes a map, a group or a file that list-files lists, but not the map that opens first. What still names it stops working. undo-file, or undo-map for a map, brings it back as long as the folder .isotope of the project is kept.
+Deletes a map, a group or a file that list-files lists, but not the map that opens first. What still names it stops working. undo-file, or undo-map for a map, brings it back as long as the folder .isotope of the project is kept. Also deletes a PNG file of the project, such as a picture that screenshot made, and a model that import-models made. Nothing brings these back.
 
 Needs confirmation.
 
@@ -247,7 +293,7 @@ Needs confirmation.
 | --- | --- | --- | --- |
 | `folder` | text | required | Name of the project's folder. |
 | `file` | text | required | The file, such as menus/main.toml, maps/cellar.map or groups/table.group. |
-| `revision` | text | required | The version to delete, as read-file, read-map or the last change gave it. Refused if the file has changed since. |
+| `revision` | text or null | `null` | The version to delete, as read-file, read-map or the last change gave it. Refused if the file has changed since. A picture or a model has none. |
 
 | Result | Value | Description |
 | --- | --- | --- |
@@ -488,20 +534,20 @@ Read-only.
 
 ## import-models
 
-Makes the models of a project from its Blender files that are new or changed, with the Blender on this computer: models/guard.glb from models/guard.blend. The new file fits the limits of its type. Never changes a .blend file, or a .glb file that was made in another way. Can take minutes.
+Makes the models of a project from its Blender files that are new or changed, with the Blender on this computer: models/guard.glb from models/guard.blend. The new file fits the limits of its type. Never changes a .blend file, or a .glb file that was made in another way. Without model, it skips a file that changed in the last 5 seconds, because someone may still be writing it. Can take minutes.
 
 Changes the project.
 
 | Input | Value | Default | Description |
 | --- | --- | --- | --- |
 | `folder` | text | required | Name of the project's folder. |
-| `model` | text or null | `null` | The only file to import, such as models/guard.blend. All in the folder models unless given. |
+| `model` | text or null | `null` | The only file to import, such as models/guard.blend, also if it has just changed. All in the folder models unless given. |
 
 | Result | Value | Description |
 | --- | --- | --- |
 | `models` | a list (each: an object) | What happened to each file, sorted by name. |
 | `models[].model` | text | The file in the project, such as models/guard.blend. |
-| `models[].state` | "imported" or "up_to_date" or "exported_by_hand" or "failed" or "not_started" | Whether there is a new model now. |
+| `models[].state` | "imported" or "up_to_date" or "exported_by_hand" or "failed" or "not_started" or "skipped" | Whether there is a new model now. |
 | `models[].problem` | an object or null | Why there is no new model, unless the present one is up to date. |
 | `models[].problem.message` | text | What is wrong. |
 | `models[].problem.fix` | text or null | What to do about it, if that is known. |
@@ -946,7 +992,7 @@ Read-only.
 | `start.facing` | a number from -360.0 to 360.0 | `0.0` | Direction in degrees, as in maps. |
 | `start.pitch` | a number from -89.0 to 89.0 | `0.0` | How far up the player looks, in degrees. |
 | `moves` | a list from 1 to 100 items (each: an object) or null | `null` | What the player does, in this order. Stands still for 3 seconds unless given. |
-| `moves[].seconds` | a number from 0.0 to 60.0 or null | `null` | How long. With `to`, the longest time that it may take, which is 10 unless given. |
+| `moves[].seconds` | a number from 0.0 to 600.0 or null | `null` | How long. With `to`, the longest time that it may take, which is 10 unless given. |
 | `moves[].to` | a list of 2 items (each: a number from -1000.0 to 1000.0) or null | `null` | Walks straight to this place, x and y in metres, instead of `forward` and `side`. The move ends when the player stands there, or something was in the way for too long. |
 | `moves[].forward` | a number from -1.0 to 1.0 | `0.0` | From -1, full speed backwards, to 1. |
 | `moves[].side` | a number from -1.0 to 1.0 | `0.0` | From -1, full speed to the left, to 1. |
@@ -1261,7 +1307,7 @@ Read-only.
 
 ## run-game
 
-Plays a map without a window, faster than real time, and says where the player got and what happened: which entities were activated, moved, came to rest, broke or were removed, which scripts failed, and what they wrote with log. Several players can play together, and wait for each other and for what happens.
+Plays a map without a window, faster than real time, and says where the player got and what happened: which entities were activated, moved, came to rest, broke or were removed, which lights went on or out, which scripts failed, what they wrote with log and on the screens of the players, and what the use key reached. Several players can play together, and wait for each other and for what happens. Moves can wait for places and for values of entities and write into the chat, the server can have rules, and the game follows scripts to other maps.
 
 Read-only.
 
@@ -1273,8 +1319,8 @@ Read-only.
 | `start.position` | a list of 3 items (each: a number) | required | Where the eyes are, in metres, as for a screenshot. Closer to the floor, the player stands on it. |
 | `start.facing` | a number from -360.0 to 360.0 | `0.0` | Direction in degrees, as in maps. |
 | `start.pitch` | a number from -89.0 to 89.0 | `0.0` | How far up the player looks, in degrees. |
-| `moves` | a list from 1 to 100 items (each: an object) or null | `null` | What the player does, in this order. Stands still for 3 seconds unless given. |
-| `moves[].seconds` | a number from 0.0 to 60.0 or null | `null` | How long. With `to`, the longest time that it may take, which is 10 unless given. |
+| `moves` | a list from 1 to 1000 items (each: an object) or null | `null` | What the player does, in this order. Stands still for 3 seconds unless given. |
+| `moves[].seconds` | a number from 0.0 to 600.0 or null | `null` | How long. With `to`, the longest time that it may take, which is 10 unless given. |
 | `moves[].to` | a list of 2 items (each: a number from -1000.0 to 1000.0) or null | `null` | Walks straight to this place, x and y in metres, instead of `forward` and `side`. The move ends when the player stands there, or something was in the way for too long. |
 | `moves[].forward` | a number from -1.0 to 1.0 | `0.0` | From -1, full speed backwards, to 1. |
 | `moves[].side` | a number from -1.0 to 1.0 | `0.0` | From -1, full speed to the left, to 1. |
@@ -1284,14 +1330,28 @@ Read-only.
 | `moves[].duck` | true or false | `false` | Holds the key to duck. |
 | `moves[].use` | true or false | `false` | Holds the key to use what the player looks at. |
 | `moves[].actions` | a list of at most 16 items (each: text) | `[]` | Holds the keys of these actions that only the game knows, by their names in its controls. |
+| `moves[].until` | an object or null | `null` | The move ends as soon as this is so, but after `seconds` at the latest, which is 10 unless given. Meanwhile, the player stands or does what the rest of the move says. |
+| `moves[].until.entity` | text or null | `null` | The name of an entity. If several have it, one of them is enough. |
+| `moves[].until.is` | "activated" or "pressed" or "moved" or "rested" or "broke" or "failed" or "logged" or "removed" or "lit" or "dark" or null | `null` | What has to happen to the entity, as in the events of the result. |
+| `moves[].until.from_now` | true or false | `false` | Only counts what happens to the entity after this move began. Otherwise it is enough if it happened at any time in this game. |
+| `moves[].until.property` | text from 1 to 64 characters or null | optional | A property of the entity, whose value is compared with `equals`, `above` or `below`. |
+| `moves[].until.equals` | true or false or a number or text or null | optional | The property has this value: a number, `true`, `false` or a text. |
+| `moves[].until.above` | a number or null | optional | The property is a number above this one. |
+| `moves[].until.below` | a number or null | optional | The property is a number below this one. |
+| `moves[].until.player` | text or null | `null` | The name of another player. |
+| `moves[].until.at` | a list from 2 to 3 items (each: a number from -1000.0 to 1000.0) or null | `null` | This player is at this place: x, y and if wanted z of their feet, in metres. With `player`, the other player is there. With `entity`, the middle of its shapes is. |
+| `moves[].until.within` | a number from 0.1 to 100.0 or null | `null` | How close to the place is enough, in metres. 0.5 unless given. |
+| `moves[].until.finished` | a whole number from 0 to 1000 or null | `null` | The other player has finished so many moves. 0 is as soon as they have joined. |
+| `moves[].say` | text from 1 to 200 characters or null | optional | Writes this line into the chat when the move begins, as a player does. The scripts of the game decide who gets it. |
+| `moves[].channel` | text of at most 32 characters or null | optional | What the game calls the kind of line that `say` writes, such as `team`. None unless given. |
 | `players` | a list of at most 8 items (each: an object) | `[]` | Several players in the same game, instead of `start` and `moves`. Each has moves of their own, and everyone plays at the same time. |
 | `players[].name` | text | required | What the others, the result and the game call this player. Everyone needs another name. |
 | `players[].start` | an object or null | `null` | Where to start instead of a player start. |
 | `players[].start.position` | a list of 3 items (each: a number) | required | Where the eyes are, in metres, as for a screenshot. Closer to the floor, the player stands on it. |
 | `players[].start.facing` | a number from -360.0 to 360.0 | `0.0` | Direction in degrees, as in maps. |
 | `players[].start.pitch` | a number from -89.0 to 89.0 | `0.0` | How far up the player looks, in degrees. |
-| `players[].moves` | a list of at most 100 items (each: an object) | `[]` | What this player does, in this order, while the others do their own moves. Then the player stands still, without any key, until the others are done. |
-| `players[].moves[].seconds` | a number from 0.0 to 60.0 or null | `null` | How long. With `to`, the longest time that it may take, which is 10 unless given. |
+| `players[].moves` | a list of at most 1000 items (each: an object) | `[]` | What this player does, in this order, while the others do their own moves. Then the player stands still, without any key, until the others are done. |
+| `players[].moves[].seconds` | a number from 0.0 to 600.0 or null | `null` | How long. With `to`, the longest time that it may take, which is 10 unless given. |
 | `players[].moves[].to` | a list of 2 items (each: a number from -1000.0 to 1000.0) or null | `null` | Walks straight to this place, x and y in metres, instead of `forward` and `side`. The move ends when the player stands there, or something was in the way for too long. |
 | `players[].moves[].forward` | a number from -1.0 to 1.0 | `0.0` | From -1, full speed backwards, to 1. |
 | `players[].moves[].side` | a number from -1.0 to 1.0 | `0.0` | From -1, full speed to the left, to 1. |
@@ -1303,16 +1363,29 @@ Read-only.
 | `players[].moves[].actions` | a list of at most 16 items (each: text) | `[]` | Holds the keys of these actions that only the game knows, by their names in its controls. |
 | `players[].moves[].until` | an object or null | `null` | The move ends as soon as this is so, but after `seconds` at the latest, which is 10 unless given. Meanwhile, the player stands or does what the rest of the move says. |
 | `players[].moves[].until.entity` | text or null | `null` | The name of an entity. If several have it, one of them is enough. |
-| `players[].moves[].until.is` | "activated" or "pressed" or "moved" or "rested" or "broke" or "failed" or "logged" or "removed" or null | `null` | What has to happen to the entity, as in the events of the result. |
+| `players[].moves[].until.is` | "activated" or "pressed" or "moved" or "rested" or "broke" or "failed" or "logged" or "removed" or "lit" or "dark" or null | `null` | What has to happen to the entity, as in the events of the result. |
 | `players[].moves[].until.from_now` | true or false | `false` | Only counts what happens to the entity after this move began. Otherwise it is enough if it happened at any time in this game. |
+| `players[].moves[].until.property` | text from 1 to 64 characters or null | optional | A property of the entity, whose value is compared with `equals`, `above` or `below`. |
+| `players[].moves[].until.equals` | true or false or a number or text or null | optional | The property has this value: a number, `true`, `false` or a text. |
+| `players[].moves[].until.above` | a number or null | optional | The property is a number above this one. |
+| `players[].moves[].until.below` | a number or null | optional | The property is a number below this one. |
 | `players[].moves[].until.player` | text or null | `null` | The name of another player. |
-| `players[].moves[].until.at` | a list from 2 to 3 items (each: a number from -1000.0 to 1000.0) or null | `null` | The other player is at this place: x, y and if wanted z of their feet, in metres. |
+| `players[].moves[].until.at` | a list from 2 to 3 items (each: a number from -1000.0 to 1000.0) or null | `null` | This player is at this place: x, y and if wanted z of their feet, in metres. With `player`, the other player is there. With `entity`, the middle of its shapes is. |
 | `players[].moves[].until.within` | a number from 0.1 to 100.0 or null | `null` | How close to the place is enough, in metres. 0.5 unless given. |
-| `players[].moves[].until.finished` | a whole number from 0 to 100 or null | `null` | The other player has finished so many moves. 0 is as soon as they have joined. |
+| `players[].moves[].until.finished` | a whole number from 0 to 1000 or null | `null` | The other player has finished so many moves. 0 is as soon as they have joined. |
+| `players[].moves[].say` | text from 1 to 200 characters or null | optional | Writes this line into the chat when the move begins, as a player does. The scripts of the game decide who gets it. |
+| `players[].moves[].channel` | text of at most 32 characters or null | optional | What the game calls the kind of line that `say` writes, such as `team`. None unless given. |
 | `players[].joins_after` | a number from 0.0 to 600.0 | `0.0` | How many seconds after the others this player begins to join. Otherwise everyone is there before the first move. |
 | `players[].leaves` | true or false | `false` | Leaves the game after the last move. |
 | `players[].delay` | a whole number from 0 to 1000 | `0` | Milliseconds that the packets of this player need to the server and back. For those who are there from the start, it begins with the first move. |
 | `players[].loss` | a whole number from 0 to 50 | `0` | Percent of these packets that get lost each way. |
+| `rules` | an object (each value: true or false or a number or text) | `{}` | The rules of the server, which its owner sets and the scripts of the game read: for each name a number, `true`, `false` or a text, as in the settings of a server. Up to 256, and none unless given. |
+| `events` | an object | optional | Which of the events come back. The first 100 unless given. |
+| `events.of` | a list of at most 32 items (each: text) | `[]` | Only what these entities did, by their names, or by their types for all of a type. Everything unless given. |
+| `events.what` | a list (each: "activated" or "pressed" or "moved" or "rested" or "broke" or "failed" or "logged" or "removed" or "lit" or "dark") | `[]` | Only these kinds, as in `what`. All unless given. |
+| `events.limit` | a whole number from 0 to 1000 or null | `null` | How many at most. 100 unless given. |
+| `events.newest` | true or false | `false` | The last ones instead of the first. |
+| `places_of` | a list of at most 32 items (each: text) | `[]` | Names of entities whose places at the end of the game are wanted, in `places`. |
 
 | Result | Value | Description |
 | --- | --- | --- |
@@ -1322,11 +1395,26 @@ Read-only.
 | `start.on_ground` | true or false | Whether the player stands on something. |
 | `start.surface` | text or null | What that is made of, if its material says so. Sounds and effects will depend on it. |
 | `start.reached` | true or false or null | Whether the player got to the place in `to`. Missing for other moves. |
-| `after` | a list (each: an object) | Where the player was after each move. Only with one player. |
+| `start.used` | an object or null | What the use key reached when the move pressed it. Missing for moves without `use`. |
+| `start.used.reached` | text or null | The entity that heard of the key, by its name, or its type if it has none. Whether it reacts is up to its logic. Nothing if the key reached none. |
+| `start.used.why` | text or null | Why it reached nothing. |
+| `start.said` | true or false or null | Whether the line of `say` went on its way to the server. If not, too many lines of this player still waited for it. Missing for moves without `say`. |
+| `after` | a list (each: an object) | Where the player was after each move: the last 100. Only with one player. |
 | `after[].position` | a list of 3 items (each: a number) | The middle of the feet, in metres. |
 | `after[].on_ground` | true or false | Whether the player stands on something. |
 | `after[].surface` | text or null | What that is made of, if its material says so. Sounds and effects will depend on it. |
 | `after[].reached` | true or false or null | Whether the player got to the place in `to`. Missing for other moves. |
+| `after[].used` | an object or null | What the use key reached when the move pressed it. Missing for moves without `use`. |
+| `after[].used.reached` | text or null | The entity that heard of the key, by its name, or its type if it has none. Whether it reacts is up to its logic. Nothing if the key reached none. |
+| `after[].used.why` | text or null | Why it reached nothing. |
+| `after[].said` | true or false or null | Whether the line of `say` went on its way to the server. If not, too many lines of this player still waited for it. Missing for moves without `say`. |
+| `after[].happened` | true or false or null | Whether what the move waited for was so. Missing for moves without `until`. |
+| `after_left_out` | a whole number of at least 0 | How many moves came before those, which is the number of the first move in `after`. |
+| `missed` | a list (each: an object) | Moves that didn't get to their place, or waited for something that didn't happen in time: the first 50. With several players, it is empty if everything went as planned. With one, it lists only moves that waited, and is missing without any. |
+| `missed[].player` | text | Whose move it was. Missing with one player. |
+| `missed[].move` | a whole number of at least 0 | Which one, counted from 0 as in `after`, and from `after_left_out` if that has it. |
+| `missed[].message` | text | What was missing, in up to 300 characters. |
+| `missed_left_out` | a whole number of at least 0 | How many more moves missed. |
 | `players` | a list (each: an object) | What became of each player, in the order of the input. Only with several players. |
 | `players[].name` | text | The name of the player. |
 | `players[].joined` | a number | When the player appeared, in seconds after the first move of the game began. |
@@ -1335,32 +1423,59 @@ Read-only.
 | `players[].start.on_ground` | true or false | Whether the player stands on something. |
 | `players[].start.surface` | text or null | What that is made of, if its material says so. Sounds and effects will depend on it. |
 | `players[].start.reached` | true or false or null | Whether the player got to the place in `to`. Missing for other moves. |
-| `players[].after` | a list (each: an object) | How it was after each move. |
+| `players[].start.used` | an object or null | What the use key reached when the move pressed it. Missing for moves without `use`. |
+| `players[].start.used.reached` | text or null | The entity that heard of the key, by its name, or its type if it has none. Whether it reacts is up to its logic. Nothing if the key reached none. |
+| `players[].start.used.why` | text or null | Why it reached nothing. |
+| `players[].start.said` | true or false or null | Whether the line of `say` went on its way to the server. If not, too many lines of this player still waited for it. Missing for moves without `say`. |
+| `players[].after` | a list (each: an object) | How it was after each move: the last 100. |
 | `players[].after[].seconds` | a number | When the move ended, in seconds after the first move of the game began. |
 | `players[].after[].position` | a list of 3 items (each: a number) | The middle of the feet, in metres. |
 | `players[].after[].on_ground` | true or false | Whether the player stands on something. |
 | `players[].after[].surface` | text or null | What that is made of, if its material says so. Sounds and effects will depend on it. |
 | `players[].after[].reached` | true or false or null | Whether the player got to the place in `to`. Missing for other moves. |
+| `players[].after[].used` | an object or null | What the use key reached when the move pressed it. Missing for moves without `use`. |
+| `players[].after[].used.reached` | text or null | The entity that heard of the key, by its name, or its type if it has none. Whether it reacts is up to its logic. Nothing if the key reached none. |
+| `players[].after[].used.why` | text or null | Why it reached nothing. |
+| `players[].after[].said` | true or false or null | Whether the line of `say` went on its way to the server. If not, too many lines of this player still waited for it. Missing for moves without `say`. |
 | `players[].after[].happened` | true or false or null | Whether what the move waited for was so. Missing for moves without `until`. |
 | `players[].after[].item` | text or null | The item that the player holds. |
 | `players[].after[].carries` | text or null | The entity that the player carries, by its name, or its type if it has none. |
 | `players[].after[].controls` | text or null | The entity that the player controls, in the same way. |
+| `players[].after_left_out` | a whole number of at least 0 | How many moves came before those, which is the number of the first move in `after`. |
 | `players[].left` | a number or null | When the player left, if they did. |
-| `missed` | a list (each: an object) | Moves that didn't get to their place, or waited for something that didn't happen in time. Empty if everything went as planned. Only with several players. |
-| `missed[].player` | text | Whose move it was. |
-| `missed[].move` | a whole number of at least 0 | Which one, counted from 0 as in `after`. |
-| `missed[].message` | text | What was missing. |
-| `events` | a list (each: an object) | What entities did, in the order of time. The first 100. |
+| `events` | a list (each: an object) | What entities did, in the order of time. The first 100, unless `events` in the input chooses others. |
 | `events[].seconds` | a number | How long after the player appeared. 0 for what happened before. |
-| `events[].what` | "activated" or "pressed" or "moved" or "rested" or "broke" or "failed" or "logged" or "removed" | What the entity did. |
+| `events[].what` | "activated" or "pressed" or "moved" or "rested" or "broke" or "failed" or "logged" or "removed" or "lit" or "dark" | What the entity did. |
 | `events[].name` | text or null | Its name, if it has one. |
 | `events[].type` | text | Its type. |
 | `events[].line` | a whole number of at least 0 or null | Its line in the map. Not known for what a script made. |
 | `events[].offset` | a list of 3 items (each: a number) or null | How far it is from where the map puts it, in metres, when it began to move or came to rest. |
-| `events[].message` | text or null | Why it failed, or what its script wrote. |
+| `events[].message` | text or null | Why it failed, what its script wrote, or how its lights shine if they flicker. |
 | `events[].player` | text or null | Who used, touched, struck or started it last, themselves or through a link. Only with several players. |
-| `event_count` | a whole number of at least 0 | How many events there were. |
-| `warnings` | a list (each: an object) | What the game left out, such as a script with a mistake. |
+| `event_count` | a whole number of at least 0 | How many events there were, also those that the input did not ask for. |
+| `events_left_out` | a whole number of at least 0 | How many events the input asked for that are not listed. |
+| `texts` | a list (each: an object) | What the server wrote on the screen of a player, in the order of time: the first 50. Each is listed when it arrives or changes. |
+| `texts[].seconds` | a number | When it arrived, in seconds after the first move of the game began. |
+| `texts[].player` | text or null | Who got it. Only with several players. |
+| `texts[].place` | text | `message` for a line of `show_message`, `chat` for one of `send_text`, or where `show_text` keeps it, such as `top left`. |
+| `texts[].text` | text or null | What it says. Nothing if a place of `show_text` became empty again. |
+| `texts[].from` | text or null | The player who wrote a line of the chat, if one did. |
+| `texts[].channel` | text or null | What the game calls this kind of line in the chat, if it has a name. |
+| `texts_left_out` | a whole number of at least 0 | How many more texts there were. |
+| `places` | a list (each: an object) | Where the entities of `places_of` were at the end. |
+| `places[].name` | text | The name that was asked for. |
+| `places[].missing` | true or false | True if nothing has this name at the end. |
+| `places[].position` | a list of 3 items (each: a number) or null | The middle of the box around its shapes, in metres. Nothing without shapes. |
+| `places[].turn` | a number or null | How far it is turned to the left from how the map puts it, seen from above, in degrees. Missing if it is not turned. |
+| `places[].path` | text or null | The path that it follows. |
+| `places[].distance` | a number or null | How far along that path it is, in metres. |
+| `maps` | a list (each: an object) | The maps that a script asked for with `change_map`, in the order of time: the first 16. Missing if none did. |
+| `maps[].seconds` | a number | When, in seconds after the first move of the game began. |
+| `maps[].map` | text | The map, as the script named it. From then on, the game went on there, as on a server: with all players, who began at its player starts without what they held, with the rules and with what scripts keep. |
+| `maps[].place` | text or null | The entity where the script wanted the player to appear. That only counts in a game that someone plays alone, not on a server and not here. |
+| `maps[].failed` | text or null | Why the game stayed on the map that it was on, if it did. It does not try this map again. |
+| `maps_left_out` | a whole number of at least 0 | How often a script asked for another map after those. |
+| `warnings` | a list (each: an object) | What the game left out, such as a script with a mistake, and players who did not begin where `start` said. |
 | `warnings[].file` | text | The map, a script, or another file such as a material. |
 | `warnings[].line` | a whole number of at least 0 or null | Line in the file, if it is known. |
 | `warnings[].message` | text | What is wrong. |
@@ -1393,12 +1508,13 @@ Changes the project.
 
 | Input | Value | Default | Description |
 | --- | --- | --- | --- |
-| `output` | text | required | The new file, such as my-game/room.png. Never replaces one. |
+| `output` | text or null | `null` | The new file, such as my-game/room.png. Never replaces one, and makes the folders inside the project that are missing. Unless given, no file is saved, for callers that get the picture with the answer, as agents do. |
 | `position` | a list of 3 items (each: a number) or null | `null` | Where the camera is, in metres. Unless given, at the eyes of the player, who starts at the first spawn. From elsewhere, the player is in the picture too if there are moves. |
 | `facing` | a number from -360.0 to 360.0 or null | `null` | Where the camera looks, in degrees, as in maps. As the player does unless given. |
 | `pitch` | a number from -89.0 to 89.0 | `0.0` | How far up the camera looks, in degrees. |
 | `camera` | text or null | `null` | The camera to see the player with, instead of a position: first_person, follow or shoulder. Then `facing` and `pitch` are where the player looks, and the picture has a crosshair. |
 | `player` | text or null | `null` | With several players, whose eyes the picture is from, or whom the camera of the game follows. The first one unless given. |
+| `menu` | text or null | `null` | A menu of the project that is open over the game in this picture, such as pause for the file menus/pause.toml. It shows the players and messages of the game. |
 | `folder` | text or null | `null` | Name of the project's folder. The engine's own maps unless given. |
 | `map` | text or null | `null` | The map, such as maps/start.map. The one that opens first unless given. |
 | `start` | an object or null | `null` | Where the player starts instead of a player start, as in run-game. |
@@ -1406,7 +1522,7 @@ Changes the project.
 | `start.facing` | a number from -360.0 to 360.0 | `0.0` | Direction in degrees, as in maps. |
 | `start.pitch` | a number from -89.0 to 89.0 | `0.0` | How far up the player looks, in degrees. |
 | `moves` | a list of at most 100 items (each: an object) | `[]` | What the player does first, as in run-game. Unless given, nothing in the map has moved yet. |
-| `moves[].seconds` | a number from 0.0 to 60.0 or null | `null` | How long. With `to`, the longest time that it may take, which is 10 unless given. |
+| `moves[].seconds` | a number from 0.0 to 600.0 or null | `null` | How long. With `to`, the longest time that it may take, which is 10 unless given. |
 | `moves[].to` | a list of 2 items (each: a number from -1000.0 to 1000.0) or null | `null` | Walks straight to this place, x and y in metres, instead of `forward` and `side`. The move ends when the player stands there, or something was in the way for too long. |
 | `moves[].forward` | a number from -1.0 to 1.0 | `0.0` | From -1, full speed backwards, to 1. |
 | `moves[].side` | a number from -1.0 to 1.0 | `0.0` | From -1, full speed to the left, to 1. |
@@ -1422,8 +1538,8 @@ Changes the project.
 | `players[].start.position` | a list of 3 items (each: a number) | required | Where the eyes are, in metres, as for a screenshot. Closer to the floor, the player stands on it. |
 | `players[].start.facing` | a number from -360.0 to 360.0 | `0.0` | Direction in degrees, as in maps. |
 | `players[].start.pitch` | a number from -89.0 to 89.0 | `0.0` | How far up the player looks, in degrees. |
-| `players[].moves` | a list of at most 100 items (each: an object) | `[]` | What this player does, in this order, while the others do their own moves. Then the player stands still, without any key, until the others are done. |
-| `players[].moves[].seconds` | a number from 0.0 to 60.0 or null | `null` | How long. With `to`, the longest time that it may take, which is 10 unless given. |
+| `players[].moves` | a list of at most 1000 items (each: an object) | `[]` | What this player does, in this order, while the others do their own moves. Then the player stands still, without any key, until the others are done. |
+| `players[].moves[].seconds` | a number from 0.0 to 600.0 or null | `null` | How long. With `to`, the longest time that it may take, which is 10 unless given. |
 | `players[].moves[].to` | a list of 2 items (each: a number from -1000.0 to 1000.0) or null | `null` | Walks straight to this place, x and y in metres, instead of `forward` and `side`. The move ends when the player stands there, or something was in the way for too long. |
 | `players[].moves[].forward` | a number from -1.0 to 1.0 | `0.0` | From -1, full speed backwards, to 1. |
 | `players[].moves[].side` | a number from -1.0 to 1.0 | `0.0` | From -1, full speed to the left, to 1. |
@@ -1435,12 +1551,18 @@ Changes the project.
 | `players[].moves[].actions` | a list of at most 16 items (each: text) | `[]` | Holds the keys of these actions that only the game knows, by their names in its controls. |
 | `players[].moves[].until` | an object or null | `null` | The move ends as soon as this is so, but after `seconds` at the latest, which is 10 unless given. Meanwhile, the player stands or does what the rest of the move says. |
 | `players[].moves[].until.entity` | text or null | `null` | The name of an entity. If several have it, one of them is enough. |
-| `players[].moves[].until.is` | "activated" or "pressed" or "moved" or "rested" or "broke" or "failed" or "logged" or "removed" or null | `null` | What has to happen to the entity, as in the events of the result. |
+| `players[].moves[].until.is` | "activated" or "pressed" or "moved" or "rested" or "broke" or "failed" or "logged" or "removed" or "lit" or "dark" or null | `null` | What has to happen to the entity, as in the events of the result. |
 | `players[].moves[].until.from_now` | true or false | `false` | Only counts what happens to the entity after this move began. Otherwise it is enough if it happened at any time in this game. |
+| `players[].moves[].until.property` | text from 1 to 64 characters or null | optional | A property of the entity, whose value is compared with `equals`, `above` or `below`. |
+| `players[].moves[].until.equals` | true or false or a number or text or null | optional | The property has this value: a number, `true`, `false` or a text. |
+| `players[].moves[].until.above` | a number or null | optional | The property is a number above this one. |
+| `players[].moves[].until.below` | a number or null | optional | The property is a number below this one. |
 | `players[].moves[].until.player` | text or null | `null` | The name of another player. |
-| `players[].moves[].until.at` | a list from 2 to 3 items (each: a number from -1000.0 to 1000.0) or null | `null` | The other player is at this place: x, y and if wanted z of their feet, in metres. |
+| `players[].moves[].until.at` | a list from 2 to 3 items (each: a number from -1000.0 to 1000.0) or null | `null` | This player is at this place: x, y and if wanted z of their feet, in metres. With `player`, the other player is there. With `entity`, the middle of its shapes is. |
 | `players[].moves[].until.within` | a number from 0.1 to 100.0 or null | `null` | How close to the place is enough, in metres. 0.5 unless given. |
-| `players[].moves[].until.finished` | a whole number from 0 to 100 or null | `null` | The other player has finished so many moves. 0 is as soon as they have joined. |
+| `players[].moves[].until.finished` | a whole number from 0 to 1000 or null | `null` | The other player has finished so many moves. 0 is as soon as they have joined. |
+| `players[].moves[].say` | text from 1 to 200 characters or null | optional | Writes this line into the chat when the move begins, as a player does. The scripts of the game decide who gets it. |
+| `players[].moves[].channel` | text of at most 32 characters or null | optional | What the game calls the kind of line that `say` writes, such as `team`. None unless given. |
 | `players[].joins_after` | a number from 0.0 to 600.0 | `0.0` | How many seconds after the others this player begins to join. Otherwise everyone is there before the first move. |
 | `players[].leaves` | true or false | `false` | Leaves the game after the last move. |
 | `players[].delay` | a whole number from 0 to 1000 | `0` | Milliseconds that the packets of this player need to the server and back. For those who are there from the start, it begins with the first move. |
@@ -1448,12 +1570,14 @@ Changes the project.
 | `also` | a list of at most 8 items (each: an object) | optional | More pictures from the same game. |
 | `also[].after` | a whole number from 0 to 100 | required | How many of the moves come before the picture. |
 | `also[].moves_of` | text or null | `null` | With several players, whose moves those are. The player whose eyes the picture is from, unless given. Two pictures after the same move are of the same moment. |
-| `also[].output` | text | required | The new file, such as my-game/room.png. Never replaces one. |
+| `also[].output` | text or null | `null` | The new file, such as my-game/room.png. Never replaces one, and makes the folders inside the project that are missing. Unless given, no file is saved, for callers that get the picture with the answer, as agents do. |
 | `also[].position` | a list of 3 items (each: a number) or null | `null` | Where the camera is, in metres. Unless given, at the eyes of the player, who starts at the first spawn. From elsewhere, the player is in the picture too if there are moves. |
 | `also[].facing` | a number from -360.0 to 360.0 or null | `null` | Where the camera looks, in degrees, as in maps. As the player does unless given. |
 | `also[].pitch` | a number from -89.0 to 89.0 | `0.0` | How far up the camera looks, in degrees. |
 | `also[].camera` | text or null | `null` | The camera to see the player with, instead of a position: first_person, follow or shoulder. Then `facing` and `pitch` are where the player looks, and the picture has a crosshair. |
 | `also[].player` | text or null | `null` | With several players, whose eyes the picture is from, or whom the camera of the game follows. The first one unless given. |
+| `also[].menu` | text or null | `null` | A menu of the project that is open over the game in this picture, such as pause for the file menus/pause.toml. It shows the players and messages of the game. |
+| `size` | a list of 2 items (each: a whole number from 100 to 4096) | `[1280,720]` | Width and height of every picture in pixels. 1280 and 720 unless given. All pictures of a call together have at most 4096 x 4096 pixels. |
 | `show` | a list of at most 16 items (each: text) | `[]` | Draws lines and labels for what nobody sees in the game: collision (what players bump into), hitboxes (where lines hit the player: red is the head, orange the chest, yellow the stomach, green the arms and blue the legs), skeletons (the bones of the player), triggers (areas that do something to whoever enters them), sounds (where they began in the last seconds), lights, paths, aim (how the server judged what players aimed at) and scripts (what the scripts draw). Modules can add others. A game runs for a fraction of a second first, and hitboxes and skeletons need a picture that the player is in. |
 | `time` | a number from 0.0 to 3600.0 | `0.0` | How many seconds textures have been scrolling when the moves start. |
 | `renderer` | text or null | `null` | The only renderer to use, such as soft, which needs no graphics card. The one in machine.toml unless given, or else the first that works. |
@@ -1466,14 +1590,14 @@ Changes the project.
 | `width` | a whole number from 0 to 4294967295 | Width in pixels. |
 | `height` | a whole number from 0 to 4294967295 | Height in pixels. |
 | `renderer` | text | The renderer that drew them. |
-| `output` | text | The new file. |
+| `output` | text or null | The new file, if one was asked for. |
 | `position` | a list of 3 items (each: a number) | Where the camera was. |
 | `areas` | a whole number of at least 0 | Areas that the map was split into, along its walls. |
 | `visible_areas` | a whole number of at least 0 | Areas that may be visible from the camera, in any direction. The others are not drawn. |
 | `triangles` | a whole number of at least 0 | Triangles of the map. |
 | `drawn_triangles` | a whole number of at least 0 | Triangles that were drawn: those in visible areas that may be in the picture. |
 | `also` | a list (each: an object) | The other pictures, in the order they were asked for. |
-| `also[].output` | text | The new file. |
+| `also[].output` | text or null | The new file, if one was asked for. |
 | `also[].position` | a list of 3 items (each: a number) | Where the camera was. |
 | `also[].areas` | a whole number of at least 0 | Areas that the map was split into, along its walls. |
 | `also[].visible_areas` | a whole number of at least 0 | Areas that may be visible from the camera, in any direction. The others are not drawn. |
@@ -1482,7 +1606,7 @@ Changes the project.
 
 ## screenshot-menu
 
-Saves a picture of a menu as a new PNG file, as the game shows it, with example saved games, servers and messages, and the settings and keys that the game chose. Needs no graphics card.
+Shows a picture of a menu, and saves it as a new PNG file if asked, as the game shows it, with example saved games, servers and messages, and the settings and keys that the game chose. Needs no graphics card.
 
 Changes the project.
 
@@ -1490,7 +1614,7 @@ Changes the project.
 | --- | --- | --- | --- |
 | `folder` | text | required | Name of the project's folder. |
 | `menu` | text | required | The menu: main is the file menus/main.toml. |
-| `output` | text | required | The new file, such as my-game/menu.png. Never replaces one. |
+| `output` | text or null | `null` | The new file, such as my-game/menu.png. Never replaces one, and makes the folders inside the project that are missing. Unless given, no file is saved, for callers that get the picture with the answer, as agents do. |
 | `size` | a list of 2 items (each: a whole number from 100 to 4096) | `[1280,720]` | Width and height in pixels. 1280 and 720 unless given. |
 | `focus` | a whole number from 1 to 1000 | `1` | Which of the things that people can choose has the focus, in the order that the Tab key takes. The first unless given. |
 | `playing` | true or false or null | `null` | Whether a game runs behind the menu, for parts that are only there then. Unless given, only if isotope.toml names it as a pause_menu. If false, there are no messages either, as before anyone wrote something. |
@@ -1499,7 +1623,7 @@ Changes the project.
 
 | Result | Value | Description |
 | --- | --- | --- |
-| `output` | text | The new file. |
+| `output` | text or null | The new file, if one was asked for. |
 | `playing` | true or false | Whether the menu was drawn as if a game ran behind it. |
 | `renderer` | text | The renderer that drew it. |
 
@@ -1513,9 +1637,11 @@ Changes the project.
 | --- | --- | --- | --- |
 | `folder` | text | required | Name of the project's folder. |
 | `model` | text | required | The model, such as models/chair.glb. |
-| `output` | text | required | The new file, such as my-game/chair.png. Never replaces one. |
-| `facing` | a number from -360.0 to 360.0 | `125.0` | Where the camera looks, in degrees, as in maps: 90 shows the front of the model, which is -Y as in Blender. The whole model is always in the picture. |
+| `output` | text or null | `null` | The new file, such as my-game/chair.png. Never replaces one, and makes the folders inside the project that are missing. Unless given, no file is saved, for callers that get the picture with the answer, as agents do. |
+| `size` | a list of 2 items (each: a whole number from 100 to 4096) | `[1280,720]` | Width and height in pixels. 1280 and 720 unless given. |
+| `facing` | a number from -360.0 to 360.0 | `125.0` | Where the camera looks, in degrees, as in maps: 90 shows the front of the model, which is -Y as in Blender. |
 | `pitch` | a number from -89.0 to 89.0 | `-20.0` | How far up the camera looks, in degrees. It looks down unless given. |
+| `zoom` | a number from 0.1 to 50.0 | `1.0` | How many times as large the model is in the picture: 2 shows the middle of it from half as far, and 0.5 leaves room around it. 1 unless given, which shows all of it. |
 | `animation` | text or null | `null` | Shows the model as this animation moves it, such as walk. |
 | `at` | a number from 0.0 to 3600.0 or null | `null` | How many seconds of the animation have passed. 0 unless given. |
 | `hitboxes` | true or false | `false` | Shows where lines would hit a player with this model: red is the head, orange the chest, yellow the stomach, green the arms and blue the legs. |
@@ -1524,7 +1650,7 @@ Changes the project.
 | Result | Value | Description |
 | --- | --- | --- |
 | `model` | text | The model in the picture. |
-| `output` | text | The new file. |
+| `output` | text or null | The new file, if one was asked for. |
 | `width` | a whole number from 0 to 4294967295 | Width in pixels. |
 | `height` | a whole number from 0 to 4294967295 | Height in pixels. |
 | `renderer` | text | The renderer that drew it. |
@@ -1784,6 +1910,34 @@ Changes the project.
 | `can_undo` | a whole number of at least 0 | How many changes can be taken back. |
 | `can_redo` | a whole number of at least 0 | How many changes can be made again. |
 | `warnings` | a list (each: an object) | Parts that don't work yet, such as names of files that are still missing: all in this file, and what the change broke in others. At most 20. |
+| `warnings[].file` | text | The map, a script, or another file such as a material. |
+| `warnings[].line` | a whole number of at least 0 or null | Line in the file, if it is known. |
+| `warnings[].message` | text | What is wrong. |
+| `warnings[].fix` | text or null | What to do about it, if that is known. |
+
+## write-files
+
+Does what write-file does for several files at once: adds new ones and replaces all lines of others. Checks all of them first, and writes either all or none. undo-file takes each replacement back.
+
+Changes the project.
+
+| Input | Value | Default | Description |
+| --- | --- | --- | --- |
+| `folder` | text | required | Name of the project's folder. |
+| `files` | a list from 1 to 50 items (each: an object) | required | The files, each of them once. |
+| `files[].file` | text | required | The file, as write-file takes it, such as menus/main.toml. |
+| `files[].lines` | a list (each: text) | required | All its lines. |
+| `files[].revision` | text or null | `null` | The version to replace, as read-file or the last change gave it. Refused if the file has changed since. Leave it out for a new file. |
+
+| Result | Value | Description |
+| --- | --- | --- |
+| `files` | a list (each: an object) | The files, in the order of the input. |
+| `files[].file` | text | The file. |
+| `files[].revision` | text | Names the version that it has now, for the next change. |
+| `files[].line_count` | a whole number of at least 0 | How many lines it has now. |
+| `files[].can_undo` | a whole number of at least 0 | How many changes can be taken back. |
+| `files[].can_redo` | a whole number of at least 0 | How many changes can be made again. |
+| `warnings` | a list (each: an object) | Parts that don't work yet, such as names of files that are still missing: all in these files, and what the change broke in others. At most 20. |
 | `warnings[].file` | text | The map, a script, or another file such as a material. |
 | `warnings[].line` | a whole number of at least 0 or null | Line in the file, if it is known. |
 | `warnings[].message` | text | What is wrong. |

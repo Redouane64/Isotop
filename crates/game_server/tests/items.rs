@@ -3,7 +3,7 @@
 
 //! What the scripts of items do on the server, and what their players are told.
 
-use game_server::{Config, Server};
+use game_server::{Config, Server, Used};
 use game_shared::protocol::{Given, Moment, OwnItem, Played, Snapshot, ToClient, ToServer, YOU};
 use item_scripts::{ItemScripts, Times};
 use net_api::{MAX_PACKET, Transport};
@@ -378,6 +378,39 @@ fn whoever_carries_something_has_no_hand_for_an_item() {
     game.run(2, 0);
     game.run(2, CLICK);
     assert_eq!(game.player().values()[0], 1.0);
+}
+
+/// Finding out why a press reached nothing costs a ray and a look at every mover, which
+/// players must not be able to ask of a server.
+#[test]
+fn a_server_keeps_what_the_use_key_reached_only_for_a_program_that_asks() {
+    let press = |command: Command, explains: bool| {
+        let mut game = Game::new(&[], LONG, 1);
+        if explains {
+            game.server.explain_use();
+        }
+        let pressed = Command {
+            use_key: true,
+            ..command
+        };
+        game.send(10, 1, command, 0);
+        game.send(1, 1, pressed, 0);
+        game.run(5, 0);
+        let player = game.server.world().players()[0].id;
+        (game.server.take_used(player), game.carries())
+    };
+    assert_eq!(press(AT_CRATE, false), (None, true));
+    assert_eq!(press(LOOK, false), (None, false));
+    let (used, carries) = press(AT_CRATE, true);
+    assert!(
+        matches!(used, Some(Used::Reached(_))) && carries,
+        "{used:?}"
+    );
+    let (used, _) = press(LOOK, true);
+    assert!(
+        matches!(used, Some(Used::Past(_) | Used::Nothing)),
+        "{used:?}"
+    );
 }
 
 #[test]

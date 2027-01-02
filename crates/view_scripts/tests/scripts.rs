@@ -405,6 +405,10 @@ fn a_block_needs_a_start_in_the_same_call() {
         ),
         ("start_block('top', 0)", "`width` must be from 1"),
         (
+            "start_block('top', 100, 0, 0, 4, nil, 'center')",
+            "`align` must be `start`, `middle` or `end`",
+        ),
+        (
             "draw_text('top', 'a', 0, 0, 20, nil, 'My Font')",
             "`font` needs",
         ),
@@ -418,6 +422,29 @@ fn a_block_needs_a_start_in_the_same_call() {
         let log = logged(|| run(&mut scripts, 2));
         assert!(log.contains(problem), "{code}: {log}");
     }
+}
+
+#[test]
+fn a_block_says_where_its_lines_lie() {
+    let code = "function draw()
+        start_block('top', 100)
+        start_block('middle', 400, 0, 0, 12, nil, 'middle')
+        add_text('The end', 40, nil, 'bold')
+        start_block('top', 100, 0, 0, 4, 50, 'end')
+    end";
+    let mut scripts = scripts(&[code]);
+    assert_eq!(logged(|| run(&mut scripts, 1)), "");
+    let aligns = scripts.shapes().map(|shape| match &shape.form {
+        Form::Block(block) => (shape.place.is_none(), block.align),
+        other => panic!("{other:?}"),
+    });
+    use ui::Align;
+    let expected = [
+        (false, Align::Start),
+        (true, Align::Center),
+        (false, Align::End),
+    ];
+    assert!(aligns.eq(expected));
 }
 
 /// What is left out must not end up in the text of someone else.

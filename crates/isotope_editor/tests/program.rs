@@ -373,6 +373,88 @@ fn shapes_that_flicker_are_reported_with_their_lines() {
 }
 
 #[test]
+fn water_needs_no_material_but_a_project_can_bring_its_own() {
+    let agent = Agent::new("own-water");
+    agent.create_game();
+    let map = "isotope-map 1\nspawn at 0 0 1\nbox min -9 -9 -3 max 9 9 -2 texture tiles\n\
+               water min -9 -9 -2 max 9 9 0 texture water\n\
+               water min 20 0 -2 max 24 4 0 texture pond\n";
+    fs::write(agent.0.join("game/maps/start.map"), map).unwrap();
+    let about = |name: &str| {
+        let compiled = agent.done(&["compile-map", "--folder", "game", "--quality", "preview"]);
+        let all = compiled["warnings"].as_array().unwrap().clone();
+        let lines = all.iter().filter(|w| w.to_string().contains(name));
+        lines.count()
+    };
+    // Only the engine has none called pond.
+    assert_eq!((about("water"), about("pond")), (0, 1));
+    let listed = |name: &str| {
+        let assets = agent.done(&["list-assets", "--folder", "game"]).to_string();
+        assets.contains(name)
+    };
+    assert!(!listed("materials/water.toml"));
+
+    // Its own material counts, and a mistake in it is found.
+    fs::create_dir_all(agent.0.join("game/materials")).unwrap();
+    let material = agent.0.join("game/materials/water.toml");
+    fs::write(&material, "texture = \"tiles\"\nscroll = [0.1, 0]\n").unwrap();
+    assert_eq!(about("water"), 0);
+    assert!(listed("materials/water.toml"));
+    fs::write(&material, "texture = \"nothing\"\n").unwrap();
+    assert_eq!(about("nothing"), 1);
+
+    // The sun shines through a box of the engine's water onto the floor below. A picture of
+    // the project with that name is as solid as any other, until its material says otherwise.
+    fs::remove_file(&material).unwrap();
+    let map = "isotope-map 1\nsun direction 0 0 -1\nspawn at 8 8 1\n\
+               box min -9 -9 -1 max 9 9 0 texture tiles\n\
+               box min -3 -3 1 max 3 3 2 texture water\n";
+    fs::write(agent.0.join("game/maps/slab.map"), map).unwrap();
+    let light_below = || {
+        let file = agent.0.join("game/below.png");
+        let shot = ["screenshot", "--folder", "game", "--map", "maps/slab.map"];
+        let from = [
+            "--position",
+            "[1, 0, 0.8]",
+            "--facing",
+            "180",
+            "--pitch",
+            "-45",
+        ];
+        let to = ["--renderer", "soft", "--output", "game/below.png"];
+        agent.done(&[&shot[..], &from, &to].concat());
+        let decoder = png::Decoder::new(BufReader::new(File::open(&file).unwrap()));
+        let mut reader = decoder.read_info().unwrap();
+        let mut bytes = vec![0; reader.output_buffer_size().unwrap()];
+        reader.next_frame(&mut bytes).unwrap();
+        fs::remove_file(file).unwrap();
+        bytes.iter().map(|&byte| u64::from(byte)).sum::<u64>()
+    };
+    let through_own = light_below();
+    let mut picture = Vec::new();
+    let mut encoder = png::Encoder::new(&mut picture, 2, 2);
+    encoder.set_color(png::ColorType::Rgba);
+    let mut writer = encoder.write_header().unwrap();
+    writer
+        .write_image_data(&[40, 100, 130, 255].repeat(4))
+        .unwrap();
+    writer.finish().unwrap();
+    fs::create_dir_all(agent.0.join("game/textures")).unwrap();
+    fs::write(agent.0.join("game/textures/water.png"), picture).unwrap();
+    let under_picture = light_below();
+    assert!(
+        under_picture * 2 < through_own,
+        "{under_picture} {through_own}"
+    );
+    let blended = "texture = \"water\"\ntransparency = \"blended\"\n";
+    fs::write(&material, blended).unwrap();
+    assert_eq!(about("water"), 0);
+    // Now the light gets the color of the picture, as with glass.
+    let tinted = light_below();
+    assert!(tinted > under_picture, "{tinted} {under_picture}");
+}
+
+#[test]
 fn errors_name_the_file_the_line_and_a_fix() {
     let agent = Agent::new("errors");
     agent.create_game();
@@ -2098,6 +2180,8 @@ fn agents_work_in_the_open_project_and_nowhere_else() {
         "check-project",
         "compile-map",
         "copy-file",
+        "copy-from-project",
+        "copy-project",
         "create-map",
         "create-project",
         "delete-file",
@@ -2146,6 +2230,7 @@ fn agents_work_in_the_open_project_and_nowhere_else() {
         "undo-map",
         "write-definitions",
         "write-file",
+        "write-files",
     ];
     assert_eq!(names, checked);
     let (_, crashes) = mcp.call("show-crash-reports", json!({}));
@@ -2389,6 +2474,18 @@ fn agents_work_in_the_open_project_and_nowhere_else() {
         mcp.refused("reduce-model", reduce("game", other, "game/b.glb"));
     }
     mcp.refused("create-project", json!({ "folder": "new", "author": "x" }));
+    mcp.refused("copy-project", json!({ "folder": "new", "from": "game" }));
+    mcp.refused("copy-project", json!({ "folder": "new", "from": "other" }));
+    assert!(!agent.0.join("new").exists());
+    // It may take files from the project beside its own, but never change that one.
+    let copy = |from: &str, folder: &str| json!({ "folder": folder, "from": from, "files": ["models/drum.glb"], "replace": true });
+    mcp.refused("copy-from-project", copy("game", "other"));
+    mcp.refused("copy-from-project", copy("../other", "game"));
+    let (_, copied) = mcp.call("copy-from-project", copy("other", "game"));
+    assert_eq!(copied["files"][0]["file"], "game/models/drum.glb");
+    let new = json!({ "file": "texts/a.toml", "lines": ["name = 'A'"] });
+    mcp.refused("write-files", json!({ "folder": "other", "files": [new] }));
+    assert!(!agent.0.join("other/texts/a.toml").exists());
     for output in [
         "b.png",
         "other/b.png",
@@ -2664,4 +2761,85 @@ fn a_command_ends_with_the_program_that_started_it() {
     let output = command.output().unwrap();
     assert_eq!(output.status.code(), Some(1));
     assert!(output.stdout.is_empty(), "{output:?}");
+}
+
+#[test]
+fn an_action_that_the_controls_do_not_have_is_reported() {
+    let agent = Agent::new("actions");
+    agent.create_game();
+    let write = |file: &str, text: &str| {
+        let file = agent.0.join("game").join(file);
+        fs::create_dir_all(file.parent().unwrap()).unwrap();
+        fs::write(file, text).unwrap();
+    };
+    let settings = fs::read_to_string(agent.0.join("game/isotope.toml")).unwrap();
+    write(
+        "isotope.toml",
+        &format!("{settings}\n[play]\ncontrols = \"usual\"\n"),
+    );
+    write("controls/usual.toml", "[kick]\n[shout]\n");
+    // The last two can only be set down: one as the game has no `throw`, and one as it says.
+    let text = "isotope-map 1
+spawn at 0 0 0
+box min -4 -4 -1 max 4 4 0 texture tiles
+entity pushable name a carry true throw_action kick
+box min 1 0 0 max 1.4 0.4 0.4 texture tiles entity a
+entity pushable name b carry true throw_action hurl
+box min 2 0 0 max 2.4 0.4 0.4 texture tiles entity b
+entity pushable name c carry true
+box min 3 0 0 max 3.4 0.4 0.4 texture tiles entity c
+entity pushable name d carry true throw_action \"\"
+box min 1 2 0 max 1.4 2.4 0.4 texture tiles entity d";
+    write("maps/actions.map", text);
+    let compile = ["compile-map", "--folder", "game", "--quality", "preview"];
+    let compiled = agent.done(&[&compile[..], &["--map", "maps/actions.map"]].concat());
+    let warnings = compiled["warnings"].as_array().unwrap().iter();
+    let about_actions: Vec<_> = warnings
+        .filter(|warning| warning["message"].as_str().unwrap().contains("action"))
+        .collect();
+    let expected = json!({
+        "file": "game/maps/actions.map",
+        "line": 6,
+        "message": "the pushable names the action \"hurl\" as its throw_action, and the \
+                    controls of the game have no such action, so it never happens",
+        "fix": "use one of kick, shout, or add [hurl] with its keys to a file in controls",
+    });
+    assert_eq!(about_actions, [&expected]);
+}
+
+#[test]
+fn read_map_finds_lines_by_a_text_in_them() {
+    let agent = Agent::new("contains");
+    agent.create_game();
+    let text = "isotope-map 1
+spawn at 0 0 0
+Path rails  at 0 0 0  at 9 0 0
+box min -4 -4 -1 max 4 4 0 texture tiles
+path loop  at 0 0 0  at 9 9 0
+entity train name tram path loop";
+    fs::write(agent.0.join("game/maps/paths.map"), text).unwrap();
+    let read = |contains: &str| {
+        let map = ["--folder", "game", "--map", "maps/paths.map"];
+        let found = agent.done(&[&["read-map"], &map[..], &["--contains", contains]].concat());
+        let lines = found["lines"].as_array().unwrap().iter();
+        let numbers: Vec<u64> = lines.map(|line| line["line"].as_u64().unwrap()).collect();
+        (numbers, found)
+    };
+    assert_eq!(read("path").0, [3, 5, 6]);
+    assert_eq!(read("PATH LOOP").0, [5, 6]);
+    let (none, found) = read("rail road");
+    assert_eq!(none, [0; 0]);
+    assert_eq!(
+        found["none_because"],
+        "none of the lines 1 to 6 of game/maps/paths.map contains \"rail road\". A text is \
+         searched as it is written, with its spaces, and several words only match next to \
+         each other"
+    );
+    assert_eq!(read("path").1["none_because"], Value::Null);
+    let map = ["read-map", "--folder", "game", "--map", "maps/paths.map"];
+    let after = agent.done(&[&map[..], &["--from", "9"]].concat());
+    assert_eq!(
+        after["none_because"],
+        "game/maps/paths.map has only 6 lines"
+    );
 }

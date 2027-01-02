@@ -122,7 +122,12 @@ impl Dialog {
         match deleted {
             Some(file) => {
                 title(ui, &format!("Delete {file}?"));
-                ui.label("You can bring it back with undo later.");
+                // Only texts and maps have versions.
+                let is_kept = !file.ends_with(".png") && !file.ends_with(".glb");
+                ui.label(match is_kept {
+                    true => "You can bring it back with undo later.",
+                    false => "Nothing can bring it back.",
+                });
                 if *loses_text {
                     ui.label("What you wrote there and did not save is lost.");
                 }

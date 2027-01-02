@@ -25,7 +25,7 @@ end
 
 `activate_links(entity, property)`
 
-Starts every entity that a property made with `links` names.
+Starts every entity that a property made with `links` names. It still works in the step in which the entity was removed or shattered.
 
 | Input | Value | Description |
 | --- | --- | --- |
@@ -57,6 +57,29 @@ function used(self)
 	-- Fireworks: one as usual, and a green one above.
 	burst(place(self), 2)
 	burst(place(self) + vector.create(0, 0, 3), 4, { vector.create(200, 255, 200), vector.create(0, 90, 0) })
+end
+```
+
+## carrier
+
+`carrier(entity) -> player?`
+
+Tells which player carries an entity, such as a crate that they picked up.
+
+| Input | Value | Description |
+| --- | --- | --- |
+| `entity` | entity | Which one |
+
+| Result | Value | Description |
+| --- | --- | --- |
+| `player` | player, optional | Nothing if nobody carries it |
+
+```luau
+function used(self)
+	local player = carrier(self)
+	if player then
+		log(`{player_name(player)} carries this`)
+	end
 end
 ```
 
@@ -118,6 +141,25 @@ function used(self)
 	elseif player_control(assert(user(self)), self) then
 		log("sits down")
 	end
+end
+```
+
+## cover_screen
+
+`cover_screen(color, seconds, player?)`
+
+Fades the view to a color, which then stays, as at the end of a game. View scripts and menus draw over it. `flash_screen` with the same color lets the view come back, and another `cover_screen` changes the color. Who joins later has not seen it.
+
+| Input | Value | Description |
+| --- | --- | --- |
+| `color` | vector | Red, green and blue from 0 to 255, as in maps |
+| `seconds` | number | How long it takes until nothing else is seen, up to 60 |
+| `player` | player, optional | Who sees it. Everyone unless given |
+
+```luau
+function used(self)
+	-- The end: everyone's view turns black within 3 seconds and stays so.
+	cover_screen(vector.zero, 3)
 end
 ```
 
@@ -308,6 +350,28 @@ function activated(self)
 end
 ```
 
+## find_type
+
+`find_type(type) -> entities`
+
+Finds every entity of a type, the oldest first. At most 1000.
+
+| Input | Value | Description |
+| --- | --- | --- |
+| `type` | text | The name of the type |
+
+| Result | Value | Description |
+| --- | --- | --- |
+| `entities` | list of entities | Empty if there are none |
+
+```luau
+function activated(self)
+	for _, door in find_type("door") do
+		activate(door)
+	end
+end
+```
+
 ## flash_light
 
 `flash_light(carrier, seconds, radius, color?, brightness?, offset?)`
@@ -356,14 +420,14 @@ end
 
 `follow_path(entity, path, speed, distance?, gain?, delay?, faces?, axles?)`
 
-Moves the shapes of an entity along a path, as a `train` goes. They speed up, and slow down in time. From anywhere else they get to the nearest place on the path at once, so the map should put them on it, looking where it leads. The middle of their lowest side follows the path. Call it again for another distance or speed on the way: nothing jerks, unless they have to turn back. With another path, they go on along that just as smoothly if `path_shared` tells a distance, and otherwise get there at once and start anew. They stop if something is in the way.
+Moves the shapes of an entity along a path, as a `train` goes. They speed up, and slow down in time. From anywhere else they get to the nearest place on the path at once, so the map should put them on it, looking where it leads. The middle of their lowest side follows the path. Call it again for another distance or speed on the way: nothing jerks, unless they have to turn back. With another path, they go on along that just as smoothly if `path_shared` tells a distance, and otherwise get there at once and start anew. They stop if something is in the way. Without a distance they go to the end of the path, or to its start with a negative speed. On a closed path they then go round and round, until another call says where to stop.
 
 | Input | Value | Description |
 | --- | --- | --- |
 | `entity` | entity | One with shapes |
 | `path` | text | The name of a path of the map |
-| `speed` | number | The fastest they get, in metres per second |
-| `distance` | number, optional | Where they stop, in metres from the start of the path, as `path_distance` tells it. Unless given, the end of the path, or never on a closed one |
+| `speed` | number | The fastest they get, in metres per second. Without a distance, a negative one leads back to the start of the path |
+| `distance` | number, optional | Where they stop, in metres from the start of the path, as `path_distance` tells it. Unless given, the end of the path that the speed leads to, or never on a closed one |
 | `gain` | number, optional | How much faster or slower they get, in metres per second each second. 1 unless given |
 | `delay` | number, optional | Seconds until they start, if they stand still. With 0.25, distant players see even the start smoothly |
 | `faces` | text, optional | How they turn with the path: `nowhere`, `sides`, or `everywhere`, which is also uphill and downhill and what they do unless given |
@@ -657,7 +721,7 @@ Says what a property stands for, so that people can choose it in a better way th
 | Input | Value | Description |
 | --- | --- | --- |
 | `property` | text | The name of one that `property` has added |
-| `meaning` | text | For a text: `material`, `sound`, `music`, `model`, or `path` for a path of the map. For a vector: `color` with red, green and blue from 0 to 255, `place` for one in the map, or `way` for one from the entity to somewhere else. For a number: `facing`, a direction in degrees |
+| `meaning` | text | For a text: `material`, `sound`, `music`, `model`, `path` for a path of the map, or `action` for an action of the game's own, by its name in the controls. For a vector: `color` with red, green and blue from 0 to 255, `place` for one in the map, or `way` for one from the entity to somewhere else. For a number: `facing`, a direction in degrees |
 
 ```luau
 property("way", vector.create(0, 0, 2), "Where it goes")
@@ -739,6 +803,27 @@ Tells how far the shapes of an entity are from where the map puts them.
 function used(self)
 	-- Half a metre higher each time.
 	move_to(self, offset(self) + vector.create(0, 0, 0.5), 2)
+end
+```
+
+## path_closed
+
+`path_closed(path) -> closed`
+
+Tells whether a path of the map is closed: its end leads on to its start, so what follows it can go round and round.
+
+| Input | Value | Description |
+| --- | --- | --- |
+| `path` | text | The name of a path of the map |
+
+| Result | Value | Description |
+| --- | --- | --- |
+| `closed` | yes or no | False for one with two ends |
+
+```luau
+function activated(self)
+	-- Only on a closed one, `follow_path` can go on for ever.
+	log(`the rails are closed: {path_closed("rails")}`)
 end
 ```
 
@@ -859,6 +944,31 @@ function timer(self)
 end
 ```
 
+## path_speed
+
+`path_speed(entity) -> speed`
+
+Tells how fast the shapes of an entity go along the path that they follow now, also while they speed up or brake.
+
+| Input | Value | Description |
+| --- | --- | --- |
+| `entity` | entity | One with shapes |
+
+| Result | Value | Description |
+| --- | --- | --- |
+| `speed` | number | In metres per second. Negative on the way to the start of the path, and 0 if they stand or follow no path |
+
+```luau
+function used(self)
+	follow_path(self, "rails", 2, nil, 4)
+	set_timer(self, 0.75)
+end
+
+function timer(self)
+	log(`it goes at {math.round(path_speed(self))} metres per second`)
+end
+```
+
 ## place
 
 `place(entity) -> place`
@@ -916,6 +1026,29 @@ function used(self)
 	local player = user(self)
 	if player then
 		player_animate(player, "reach")
+	end
+end
+```
+
+## player_carries
+
+`player_carries(player) -> entity?`
+
+Tells which entity a player carries. What they hold as an item, from `player_hold`, does not count.
+
+| Input | Value | Description |
+| --- | --- | --- |
+| `player` | player | Which one |
+
+| Result | Value | Description |
+| --- | --- | --- |
+| `entity` | entity, optional | Nothing if they carry none |
+
+```luau
+function used(self)
+	local player = user(self)
+	if player and player_carries(player) == self then
+		log("they have it in their hands")
 	end
 end
 ```
@@ -1142,6 +1275,31 @@ function used(self)
 	if player then
 		player_leave_body(player, 20)
 		teleport(player, vector.create(0, -6, 0))
+	end
+end
+```
+
+## player_let_go
+
+`player_let_go(player) -> entity?`
+
+Takes what a player carries out of their hands, without throwing it. It is then where they held it, and goes on from there as its type decides: a `pushable` falls. They can pick it up again at once, so when they may is up to the game.
+
+| Input | Value | Description |
+| --- | --- | --- |
+| `player` | player | Which one |
+
+| Result | Value | Description |
+| --- | --- | --- |
+| `entity` | entity, optional | What they carried. Nothing if they carried none |
+
+```luau
+function activated(self)
+	-- Nobody takes anything along from here.
+	for _, player in players() do
+		if player_let_go(player) then
+			log(`{player_name(player)} let go`)
+		end
 	end
 end
 ```
@@ -1425,6 +1583,27 @@ function used(self)
 end
 ```
 
+## put_on_path
+
+`put_on_path(entity, path, distance, faces?, axles?)`
+
+Puts the shapes of an entity on a path at once, this far from its start, where they stand still. All that follow them come along, as far behind as before. Nobody is carried there or pushed: whoever rides stays where they are, and shapes wait to appear where a player is inside them. `arrived` is not called.
+
+| Input | Value | Description |
+| --- | --- | --- |
+| `entity` | entity | One with shapes |
+| `path` | text | The name of a path of the map |
+| `distance` | number | In metres from the start of the path, as `path_distance` tells it. On an open path, the nearest one where all of them have room |
+| `faces` | text, optional | As for `follow_path` |
+| `axles` | number, optional | As for `follow_path` |
+
+```luau
+function used(self)
+	-- Two metres along the rails at once, for example to begin a round anew.
+	put_on_path(self, "rails", 2)
+end
+```
+
 ## random
 
 `random(low, high) -> number`
@@ -1624,7 +1803,7 @@ end
 
 `set(entity, property, value?)`
 
-Changes a property of any entity. It keeps its kind. Only the script of a type can change its state.
+Changes a property of any entity. It keeps its kind. Only the script of a type can change what it added with `state`. For the state of another type, `tell` a message that its script hears with `told`, or make it a `property` there.
 
 | Input | Value | Description |
 | --- | --- | --- |
@@ -1799,7 +1978,7 @@ end
 
 `shatter(entity, comes_back?)`
 
-Like `remove`, but players see and hear its shapes break into pieces. What comes back later is only hidden, until `show`.
+Like `remove`, but players see and hear its shapes break into pieces. What comes back later is only hidden, until `show`. Otherwise the entity is gone at once, so read its properties first; `activate_links` still works in the same step.
 
 | Input | Value | Description |
 | --- | --- | --- |
@@ -1900,6 +2079,29 @@ end
 
 function timer(self)
 	show_text("bottom", nil, user(self))
+end
+```
+
+## size
+
+`size(entity) -> size, middle`
+
+Tells how large the shapes of an entity are, so that a script need not know the map.
+
+| Input | Value | Description |
+| --- | --- | --- |
+| `entity` | entity | Which one |
+
+| Result | Value | Description |
+| --- | --- | --- |
+| `size` | vector | Of the box around them, in metres along the axes of the map, as the map puts them |
+| `middle` | vector | Of that box, where the map puts them. `place` tells where it is now |
+
+```luau
+function used(self)
+	-- Up by its own height, however high the map makes it.
+	local box = size(self)
+	move_to(self, vector.create(0, 0, box.z), 4)
 end
 ```
 
@@ -2146,6 +2348,26 @@ Tells how far the shapes of an entity are turned from how the map puts them.
 function used(self)
 	-- An eighth of a turn more each time.
 	turn_to(self, turned(self) + 45, 360)
+end
+```
+
+## type_of
+
+`type_of(entity) -> type`
+
+Tells the type of an entity.
+
+| Input | Value | Description |
+| --- | --- | --- |
+| `entity` | entity | Which one |
+
+| Result | Value | Description |
+| --- | --- | --- |
+| `type` | text | Its name, as maps write it |
+
+```luau
+function activated(self)
+	log(`this is a {type_of(self)} near a {type_of(find("gate"))}`)
 end
 ```
 

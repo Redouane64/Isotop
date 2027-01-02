@@ -29,8 +29,9 @@ Then play it with `isotope-game --project my-game`, or `isotope-editor play-map 
 | `change-things` | [Changes things of a map by name](#change-things-by-name): their values, place and size, and makes, links, copies and deletes them |
 | `undo-map`, `redo-map` | Take back what `edit-map`, `change-things` and `place-group` did, and make it again |
 | `list-files`, `read-file` | List the other texts of a project, such as menus, settings and scripts, and show the numbered lines of one. `list-files --map maps/start.map` lists only those that this map uses. |
-| `write-file`, `edit-file`, `delete-file` | Add or replace one of them, [change its lines](#change-menus-settings-and-scripts), or delete it, which needs `--confirm`. `delete-file` also deletes maps and groups. |
+| `write-file`, `write-files`, `edit-file`, `delete-file` | Add or replace one of them or several at once, [change its lines](#change-menus-settings-and-scripts), or delete it, which needs `--confirm`. `delete-file` also deletes maps, groups, pictures and imported models. |
 | `rename-file`, `copy-file` | [Give a map, a group or one of these texts another name](#rename-copy-and-delete), or copy it |
+| `copy-from-project`, `copy-project` | [Copy files from another project](#copy-from-another-project) beside this one, or a whole project under a new name |
 | `undo-file`, `redo-file` | Take back what the first three did, and make it again |
 | `list-groups`, `save-group`, `place-group` | List the [groups](maps.md#groups) of a project, save lines of a map as one, and [add one to a map](#use-a-part-of-a-map-again) |
 | `list-entity-types`, `list-materials` | List what a map can use: types of entities with their script, their properties and what these allow, and the names for `texture`, also those of the project's own scripts and files. [Agents that connect](agents.md#what-an-agent-can-do) can also get small pictures of materials. |
@@ -40,17 +41,17 @@ Then play it with `isotope-game --project my-game`, or `isotope-editor play-map 
 | `list-texts` | Lists the texts that players read, with their [translations](translations.md#find-what-is-missing), and which are missing |
 | `show-guide` | Shows the guide for `--topic getting-started`, `commands`, `maps`, `materials`, `scripts`, `item-scripts`, `view-scripts`, `menus`, `controls`, `settings`, `translations`, `saves`, `projects` or `export`, or all `script-functions`, `item-functions`, `view-functions`, `entity-types` or `map-statements` |
 | `compile-map` | Builds a map with its light, says what is in it, which lines make many shapes and how long that took, and lists what does not work in it, such as [models](maps.md#models) whose file is missing, or [wrong names in scripts](scripts.md#mistakes). `--quality preview` is coarse but much faster, also for `screenshot`. It writes no file to the project. The [cache](assets.md#the-light-of-maps) of this computer keeps the light, so the game opens the map faster. |
-| `run-game` | Plays a map with the [moves](#moves) you give, faster than real time, and says where the player was after each and [what happened](#what-happened-in-a-game). `--start '{ "position": [4, 2, 1.7], "facing": 90 }'` puts the eyes of the player there instead of at a player start, if there is room. [Several players](#test-with-several-players) can play together. `screenshot` has the same input. |
+| `run-game` | Plays a map with the [moves](#moves) you give, faster than real time, and says where the player was after each and [what happened](#what-happened-in-a-game). `--start '{ "position": [4, 2, 1.6], "facing": 90 }'` puts the eyes of the player there instead of at a player start, if there is room. [Several players](#test-with-several-players) can play together. `screenshot` has the same input. |
 | `replay-game` | Plays a [recorded game](recordings.md#play-it-without-a-window) again and says from when on it is different, if it is. `--must-match` fails then. |
 | `measure-game` | Plays a map with the same input and says [where the time and the memory go](#where-the-time-goes): how long each module needs for a frame, what was drawn, which frames were the slowest, and how good the [connection](#a-bad-connection) was |
 | `play-map` | Opens a window where a person [tries out a map](editor.md#try-out-the-map), also with `--start`. [Several people can play](#several-players), also with a bad connection. It is only on the command line, not for agents that connect, who have `run-game`. |
-| `screenshot` | Saves a picture of a map as a new PNG file, from the first spawn or from any `--position`, `--facing` and `--pitch`, or with a `--camera` of the game. It can [play the map first](#pictures-of-a-game-that-plays) and take several pictures. [Scrolling materials](materials.md) and [models that play an animation](maps.md#models) move with `--time`. `--language` shows texts in a [language](translations.md) of the project. `--show` draws [what is invisible](#pictures-with-debugging-shapes), such as collision. It also says how much of the map it had to draw, as `visible_areas` and `drawn_triangles`. |
+| `screenshot` | Saves a picture of a map as a new PNG file, in any `--size`, from the first spawn or from any `--position`, `--facing` and `--pitch`, or with a `--camera` of the game. It can [play the map first](#pictures-of-a-game-that-plays) and take several pictures. [Scrolling materials](materials.md) and [models that play an animation](maps.md#models) move with `--time`. `--language` shows texts in a [language](translations.md) of the project. `--show` draws [what is invisible](#pictures-with-debugging-shapes), such as collision. It also says how much of the map it had to draw, as `visible_areas` and `drawn_triangles`. |
 | `screenshot-menu` | Saves a [picture of a menu](#pictures-of-a-menu) as a new PNG file |
 | `try-menu` | [Presses buttons in menus](#press-buttons-in-menus) without a window, and says what each does and which map it starts |
 | `show-view` | Shows an agent [what the person sees](agents.md#show-an-agent-what-you-mean) in the window of the editor, and the lines of the map there. It works only for agents that connected, while the window has the project open, not on the command line. |
 | `show-in-view` | Lets an agent [show the person something](agents.md#let-an-agent-show-you-something) in the window of the editor: it selects things, moves the camera to them and says a few words. It changes no file, and works only where `show-view` does. |
-| `screenshot-model` | Checks a [model](models.md) of a project and saves a picture of it as a new PNG file, from any side with `--facing` and `--pitch`, and in the middle of an animation with `--animation` and `--at`. `--hitboxes` shows and lists its [hitboxes](models.md#hitboxes) |
-| `import-models` | Makes [models from the Blender files](models.md#from-blender) of a project that are new or changed, or only from one with `--model` |
+| `screenshot-model` | Checks a [model](models.md) of a project and saves a picture of it as a new PNG file, from any side with `--facing` and `--pitch`, nearer with `--zoom`, in any `--size`, and in the middle of an animation with `--animation` and `--at`. `--hitboxes` shows and lists its [hitboxes](models.md#hitboxes) |
+| `import-models` | Makes [models from the Blender files](models.md#from-blender) of a project that are new or changed, or only from one with `--model`. Without it, a file that changed in the last 5 seconds is `skipped`, because someone may still be writing it. |
 | `reduce-model` | Makes a lighter copy of a [heavy model](models.md#heavy-models), within the limits of its type, and gives the numbers before and after |
 | `build-package` | Packs a project into one new [`.package` file](packages.md#build-one), to share it |
 | `inspect-package` | Says what a [package](packages.md#inspect-one) is, what it needs, which files are in it and what is wrong with them, without unpacking it |
@@ -170,7 +171,8 @@ Each step chooses things in one way:
 - If a bend doesn't fit, nothing changes, and the error says which radius would.
 - `set` with `"closed": true` closes a path, and `null` opens it. `"path": "metro"` renames it, also in everything that follows it, and in trains and stops.
 - `copy` and `delete` take what follows the path along.
-- `lay` adds the lines of a `set` after the path: `rails`, `road`, `tunnel`, or a [group of the project](maps.md#your-own-sets-for-paths) such as `groups/fence.group`. `width` is from the left to the right side of all of it. `materials` replaces materials of the set by others.
+- `lay` adds the lines of a `set` after the path: `rails`, `road`, `tunnel`, or a [group of the project](maps.md#your-own-sets-for-paths) such as `groups/fence.group`. `width` is from the left to the right side of all of it. `materials` replaces materials of the set by others. `height` is how far above the path all of it lies, in metres, and 0 unless given. The sets are made for a path on the ground: the rails are 0.2 high, so `"height": -0.2` is for a path along their tops.
+- **Two paths that share a track**, as at a [switch](maps.md#switch-tracks), get its rails only once: where a path is the same as another one that leads the same way and has the same lines already, `lay` leaves them out, and writes `from` and `to` for the rest. So nothing flickers there, in whichever order the paths get their rails. Where the tracks part, their rails and sleepers still cross, and `compile-map` may list that.
 - `put_on` moves and turns the shapes of an entity to the nearest place on a `path`, and gives the entity that `path`. They stand on what lies there, such as rails, or `height` metres above the path. A `stop` gets its place on the path. [An example](maps.md#trains-on-paths) goes from the path to a train that rides.
 - `compile-map` says where a train would go through a wall.
 
@@ -190,6 +192,7 @@ These work as the commands for [maps](#change-a-map) do, with revisions and with
 - They reach `isotope.toml`, `settings.toml`, the `.toml` files directly in `menus`, `controls`, `texts` and `materials`, and the files directly in `scripts`, `item-scripts` and `view-scripts`. They change nothing else, and no links.
 - `read-file` also shows the files of packages, and names the `package`. They can't be changed. To replace a script of a package, make one in the project that defines the same type. For other files, make one with the same name.
 - `write-file` makes a new file without a `revision`. With one, it replaces all lines of that version.
+- `write-files` does the same for up to 50 files in one call: `--files '[{ "file": "menus/chat.toml", "lines": ["…"] }, { "file": "view-scripts/chat.luau", "lines": ["…"], "revision": "5f0c21d3a9b4e876" }]'`. It checks all of them before it writes the first, and if one is refused, none is written. `warnings` is about all of them together, so a menu and the script that it names can come in one call. `undo-file` takes back each replacement by itself.
 - What the game could not read is refused, with the line and what belongs there. Scripts run once in their sandbox for this. Of `texts`, only the TOML format is checked so far.
 - `warnings` lists what doesn't work yet, such as a button that opens a menu that is still missing, and what the change broke in other files. So the files can be made in any order.
 - `isotope.toml` can't be deleted, and a change after which the project would not open is refused. If someone broke it in a text editor, these commands still work, so that they can repair it.
@@ -205,6 +208,30 @@ These work as the commands for [maps](#change-a-map) do, with revisions and with
 - After `rename-file`, `isotope.toml` and the menus name the new file. `changed` lists those that were changed, and `undo-file` can take back each of them. The versions for undo come along, unless there was once another file with the new name: `keeps_history` says so. To take the whole change back, rename the file back.
 - `mentions` lists the places in maps, groups and scripts that say the old name. Some may mean something else, so nothing there is changed. For a material, this is the first line of each map that uses it.
 - `delete-file` refuses the map that opens first. `undo-map` brings back a map, and `undo-file` everything else.
+- `delete-file` also deletes what commands make without keeping versions: any PNG file of the project, such as a picture from `screenshot`, and a model in `models` that `import-models` made. They need no `revision`, and nothing brings them back, so look at `warnings` for what used them. It never deletes `isotope.toml`, the map that opens first, the `icon` of the game, Blender files, a model that someone exported by hand, sounds, folders, links, files of packages, or anything in `.isotope` and `.git`: the project would not open without the first three, and no command could make the others again.
+
+## Copy from another project
+
+    isotope-editor copy-from-project --folder my-game --from menus --files '["menus/chat.toml", "view-scripts"]'
+    isotope-editor copy-project --from my-game --folder my-game-2 --name "My Game 2"
+
+- `copy-from-project` copies files, or folders with everything in them, from the project `from` into the project `folder`, under the same names. Both are folders beside each other. Any kind of file can come along, also textures, sounds and models. `warnings` lists what does not work yet in this project, such as a menu that names a script that was not copied.
+- It checks everything first and then copies all or nothing: if it fails while it writes, the new files go away and the replaced ones get their old contents back. A file that is there already stops the copy. With `--replace`, it is replaced, and nothing brings the old one back afterwards, also not `undo-file`. The files to replace have at most 256 MiB together.
+- `copy-project` makes a new project with all files of another one, and never changes an existing folder. `--name` gives the new game another name.
+- Some things are never copied, so that a copy gives away nothing of a [server](servers.md#settings) or of Git:
+
+  | Never copied | Because |
+  | --- | --- |
+  | `logs`, directly in the project | It belongs to that copy of the project |
+  | Files and folders whose names start with a dot, anywhere, such as `.git` and the versions for undo in `.isotope` | The same. `copy-project` takes `.gitignore` and `.gitattributes` of the project along |
+  | `server.key`, `bans.toml` and `server.toml`, anywhere, in upper or lower case | They hold the key of a server, the addresses that it bans, and its passwords. Keep passwords in no file with another name |
+  | Links, to files and to folders | They could lead to one of the above. They are never followed |
+  | What is no file or folder, and names that not every system can have, such as `a:b` | They can't be copied |
+
+- Asking for one of these by name is an error. In a folder, they are left out, and `warnings` says which and why, except for names that start with a dot. `copy-project` has `warnings` too. `copy-from-project` also never copies `isotope.toml`, and empty folders are left out.
+- Nothing leaves the folder with the projects: names with `..`, full paths and links are refused, in the project that has the files and in the one that gets them.
+- With `--name`, `copy-project` refuses an `isotope.toml` of more than 64 KiB.
+- One copy has at most 2000 files and 256 MiB, and folders at most 8 deep.
 - `read-file` also shows the lines and the revision of a group.
 
 ## Pictures of a menu
@@ -214,6 +241,7 @@ These work as the commands for [maps](#change-a-map) do, with revisions and with
 - `--focus` says which of the things that people can choose has the focus, counted as the Tab key goes through them.
 - Behind the menu is a plain color. It has three example saved games, a few example servers and, in a part of the kind `messages`, a few example messages. `--playing=false` leaves the messages out, as before anyone wrote something. Settings and keys have the values that the game chose, whatever you changed for yourself.
 - [Parts that are only there while playing](menus.md#only-sometimes) are shown with `--playing`. A `pause_menu` has them by itself, unless `--playing false` hides them.
+- To see a menu over the game itself, such as a pause menu over the map, give [`screenshot`](#pictures-of-a-game-that-plays) a `--menu`.
 
 ## Press buttons in menus
 
@@ -281,6 +309,10 @@ These work as the commands for [maps](#change-a-map) do, with revisions and with
 - It finds no way around walls, and doesn't know heights. If something is in the way, the move ends after its `seconds`, which are 10 unless given. In the result of `run-game`, each place in `after` has `reached`, which is `false` then, and `position` says how far the player got.
 - Without `to`, a move needs `seconds`. `forward` and `side` say how fast to run, from -1 to 1. [Players run 8 metres in a second](maps.md#sizes-that-matter-to-players), and slide about 1.6 metres when they stop.
 - `jump`, `duck`, `use` and `actions` hold keys during any move.
+- A move with `use` has `used` in `after`: `reached` is the entity that heard of the key, by its name, or its type if it has none. If it is `null`, `why` gives the reason: nothing to use is within 2 metres, the player looked past an entity, something is in front of it, it has `use false`, or the move before held the key too, which is no new press. Whether an entity that was reached does anything is up to its logic.
+- A player can do 1000 moves, and one move can take 600 seconds. All moves of a player together can take an hour, where one without `seconds` counts as 10.
+- In `run-game`, a move can also [wait for something](#test-with-several-players) with `until`, and write into the chat with `say`.
+- A `start` puts the eyes of the player, which are 1.63 m above the floor when they stand. If no player has room there, or the floor is further below than a player is tall, `warnings` says where the player began instead, or where they fell to.
 
 ## Test with several players
 
@@ -291,7 +323,7 @@ With `players` instead of `start` and `moves`, `run-game` and `screenshot` play 
             { "to": [3, -4] },
             { "until": { "player": "ben", "finished": 2 }, "seconds": 20 }
         ] },
-        { "name": "ben", "start": { "position": [0, 3, 1.7] }, "moves": [
+        { "name": "ben", "start": { "position": [0, 3, 1.6] }, "moves": [
             { "until": { "entity": "vault", "is": "rested" }, "seconds": 5 },
             { "to": [9, 3] }
         ] }
@@ -303,19 +335,38 @@ A move with `until` ends as soon as what it waits for is so:
 |---|---|
 | `{ "entity": "vault", "is": "moved" }` | This has happened to an entity with that name. `is` can be each `what` of the [events](#what-happened-in-a-game). It is enough if it happened before the move began. |
 | `{ "entity": "vault", "is": "moved", "from_now": true }` | The same, but only if it happens after the move began |
-| `{ "player": "ben", "at": [9, 3] }` | Another player is at most half a metre from there, or as far as `within` says. A third number in `at` also counts their height. |
+| `{ "entity": "vault", "property": "open", "equals": true }` | A property of an entity with that name has this value: a number, `true`, `false` or a text. With `"above": 3` or `"below": 3` instead of `equals`, it is a number above or below that one. |
+| `{ "at": [9, 3] }` | This player is at most half a metre from there, or as far as `within` says. A third number in `at` also counts the height of their feet. |
+| `{ "entity": "cart", "at": [9, 3, 1] }` | The middle of the shapes of an entity with that name is that close to there, as in `places` |
+| `{ "player": "ben", "at": [9, 3] }` | Another player is that close to there |
 | `{ "player": "ben", "finished": 2 }` | Another player has finished their first two moves. With 0, they only have to be in the game. |
 
 - That something came to rest is only known a quarter of a second later.
 - It waits for 10 seconds at most, or as long as `seconds` says. Then the next move begins anyway. Meanwhile, the player stands, or does what the rest of the move says, such as `"forward": 1`, `"duck": true` or `"use": true`. It can't be in one move with `to`.
-- `missed` in the result lists every move that didn't get to its place or waited in vain, with the player, the number of the move from 0, and the reason. If it is empty, everything went as planned.
-- `players` in the result says for each one where they started and how they were `after` each move: the `seconds` since the first move of the game, the position, and what they hold (`item`), what they carry (`carries`) and what they control (`controls`).
-- `events` have the `player` who used, touched, struck or started the entity last, also through a link.
+- `missed` in the result lists every move that didn't get to its place or waited in vain, with the player, the number of the move from 0, and the reason. If it is empty, everything went as planned. These are the first 50, each with a reason of up to 300 characters, and `missed_left_out` counts the rest.
+- The only player of `moves` can wait in the same way, except for another player. Each place in `after` then has `happened`, and `missed` lists the moves that waited in vain.
+- A property is what the [type of the entity](entity-types.md) or its [script](scripts.md) declares, also with `state`. Numbers are equal only if they are exactly the same, so use `above` and `below` for what is not a whole number.
+- `players` in the result says for each one where they started and how they were `after` each move: the `seconds` since the first move of the game, the position, what the use key reached (`used`), and what they hold (`item`), what they carry (`carries`) and what they control (`controls`).
+- `after` has the last 100 moves of each player, also of the only one, so that a long game does not fill the result. `after_left_out` then says how many came before them, which is the number of the first move that is listed.
+- `events` have the `player` who used, touched, struck or started the entity last, also through a link, and `texts` have the `player` who got them.
 - Who has done all moves stands still, without any key, until the others are done. So give a move that waits to whoever has to hold a key until the end. With `"leaves": true`, the player leaves the game instead.
 - `"joins_after": 5` lets a player join 5 seconds after the first move of the others.
 - `delay` and `loss` make the connection of one player bad, as in [`play-map`](#several-players). What the others do counts as soon as the server knows it, also before this player can see it.
 - Players bump into each other, and only one can start at the same place. Who has no `start`, or no room there, begins at the next free player start of the map.
 - The same input gives the same result each time, also where the scripts of entities use random numbers. What can still differ are random numbers from `math.random` outside of a function or in [item scripts](item-scripts.md), and scripts that reach their time limit.
+
+### The chat, the rules and other maps
+
+    isotope-editor run-game --folder my-game --rules '{ "round-minutes": 2, "friendly-fire": false }' --players '[
+        { "name": "anna", "moves": [{ "seconds": 1, "say": "open the gate", "channel": "team" }] },
+        { "name": "ben", "moves": [{ "until": { "entity": "gate", "is": "moved" }, "seconds": 5 }] }
+    ]'
+
+- `say` writes a line of up to 200 bytes into the chat when the move begins, as the player would, with the `channel` if the game has such. [A script decides who gets it](scripts.md#players-who-write-to-each-other), and `texts` in the result lists what arrived. It also works for the only player.
+- `said` in `after` is `false` if the line never left, because 8 lines of this player still waited for the server. The server takes one line in a second from each player, and 5 at once from someone who has been quiet for a while. `warnings` says how many lines still waited when the game ended, so add a move that waits.
+- `--rules` sets the [rules of the server](servers.md#rules), which scripts read with `server_rule`: for each name a number, `true`, `false` or a text. They are checked as on a server. Here, the only player gets them too.
+- When a script asks for another map with [`change_map`](script-functions.md#change_map), the game goes on there [as on a server](servers.md#several-maps): everyone joins again at its player starts, without what they held, and the rules and what scripts keep stay. Moves go on, and the time of `events`, `texts` and `after` counts on. `maps` in the result lists each map that was asked for, with the `seconds` since the first move and the `place` that the script named. With `failed`, it says why the game stayed where it was, such as a map that is missing, which is not tried again.
+- The `place` does not count, because only a game that someone plays alone puts the player there. The first 16 maps are listed, and the game changes to no more; `maps_left_out` counts what scripts asked for afterwards. `map` in the result stays the one that the game began with, and `screenshot` stays on its map.
 
 `screenshot` takes pictures through the eyes of any `player`. These two are from the same moment, when `ben` has finished the second move:
 
@@ -343,12 +394,20 @@ A move with `until` ends as soon as what it waits for is so:
 | `removed` | Something took it out of the game, such as a script with `remove` |
 | `failed` | A script failed, or took too long. `message` has the reason with the file and the line. |
 | `logged` | Its script wrote the text in `message` with [`log`](script-functions.md) |
+| `lit`, `dark` | Its lights went on or out, as a [`lamp`](entity-types.md#lamp) does. If they flicker, `message` has the letters that say how. Lights that are dark from the start are not listed. |
 
-- These are the first 100 events, and `event_count` says how many there were. An entity that is started again and again counts once until that stops for a quarter of a second.
+- These are the first 100 events. `event_count` says how many there were, and `events_left_out` how many of those that were asked for are not listed. An entity that is started again and again counts once until that stops for a quarter of a second.
+- `--events` chooses others, so that a long game still gives a short answer:
+
+      isotope-editor run-game --folder my-game --events '{ "of": ["vault", "lamp"], "what": ["moved", "lit", "dark"], "limit": 20, "newest": true }'
+
+  `of` keeps the entities with these names, and all of these types. `what` keeps these kinds. `limit` is how many come back, up to 1000, and `newest` gives the last ones instead of the first. Each of them can be left out.
+- `texts` lists what the server wrote on the screen of a player: `place` is `message` for a line of [`show_message`](script-functions.md#show_message), `chat` for one of [`send_text`](script-functions.md#send_text), with `from` and `channel` if it has them, and the place of [`show_text`](script-functions.md#show_text) otherwise, where a `text` of `null` means that it is empty again. Each has its `seconds` since the first move. A text is listed when it arrives or changes, and a message that comes again within a second only once. These are the first 50, and `texts_left_out` counts the rest.
+- `--places-of '["vault", "cart"]'` asks where entities are at the end of the game. `places` then has for each its `position`, the middle of its shapes, its `turn` in degrees to the left, seen from above, if it is turned, and the `path` that it follows with its `distance` along it. Up to 8 entities with the same name are listed. `position` is `null` without shapes, and `missing` is `true` if nothing has the name any more.
 - Of what scripts write with `log`, the first 10 lines of each entity are listed, and at most 50 of all together, so that a script that writes at every tick doesn't push out the rest. `event_count` counts all of them.
 - What is created and removed in the same tick is not listed.
-- `warnings` lists scripts and other files that the game left out because of a mistake.
-- View scripts don't run, what [item scripts](item-scripts.md) write with `log` is only in the [log](#logs-and-crash-reports), and texts on the screen are not listed. [`screenshot` with the same moves](#pictures-of-a-game-that-plays) shows both.
+- `warnings` lists scripts and other files that the game left out because of a mistake, players who did not begin where their `start` said, and [lines for the chat](#the-chat-the-rules-and-other-maps) that never got to the server.
+- View scripts don't run, so what they draw is not among the `texts`, and what [item scripts](item-scripts.md) write with `log` is only in the [log](#logs-and-crash-reports). [`screenshot` with the same moves](#pictures-of-a-game-that-plays) shows both.
 
 ## Where the time goes
 
@@ -441,8 +500,13 @@ The result then has this too, shortened:
 - Without a `position`, a picture shows what the player sees, also the flashes, shaking and messages of scripts, and what view scripts draw, but not the crosshair and the debug view. From a chosen place, the player is in it too.
 - While a script lets the player [see from elsewhere](scripts.md#let-players-control-something), such as through a camera on a wall, a picture without a `position` is from there. It looks where the moves do, whatever `--facing` and `--pitch` say.
 - `--camera follow` shows the player with one of the [cameras](projects.md#project-settings) of the game, whichever the project allows, and with the crosshair. Then `facing` and `pitch` are where the player looks.
+- `--menu pause` shows the picture with that [menu](menus.md) of the project open over the game, with the players and messages of the game. Each picture of `--also` can have a `menu` of its own.
+- `--size '[640, 360]'` is the width and height of every picture in pixels, from 100 to 4096. They are 1280 and 720 unless given. All pictures of a call together can have at most 4096 x 4096 pixels, so a call with `--also` needs a smaller size: nine pictures can be up to 1864 x 1864.
+- `--output` makes the folders inside the project that are missing, such as `my-game/shots/today/door.png`. It never makes a folder beside the projects.
+- Two pictures can't have the same name, also if only capital and small letters differ.
+- [Agents](agents.md) get every picture with the answer, so they can leave out `output`, and then no file is saved. Such a picture is called `picture`, or `also[0].picture` for the first of `also`. This also works for `screenshot-menu` and `screenshot-model`. On the command line, `--output` is needed.
 - The same command gives the same picture each time.
-- If one picture can't be saved, none is.
+- If one picture can't be saved, none is, and no new folder stays.
 
 ### Pictures with debugging shapes
 
@@ -530,7 +594,7 @@ It may download libraries that only other systems need. What isn't a library, su
 
 ## Safety
 
-- Only `edit-map`, `change-things`, `place-group`, `write-file`, `edit-file`, `rename-file`, `delete-file` and the commands that undo and redo replace or delete a file that you wrote, and they keep the old version. `install-package` and `remove-package` change the packages of a project, and only the table `packages` in its settings. `import-models` replaces only models that it made itself, from Blender files that it never changes. For all others: if a file exists, choose another name or delete it yourself.
+- Only `edit-map`, `change-things`, `place-group`, `write-file`, `write-files`, `edit-file`, `rename-file`, `delete-file` and the commands that undo and redo replace or delete a file that you wrote, and they keep the old version. `copy-from-project` with `--replace` replaces files and keeps nothing, and `delete-file` keeps nothing of a picture or a model. `install-package` and `remove-package` change the packages of a project, and only the table `packages` in its settings. `import-models` replaces only models that it made itself, from Blender files that it never changes. For all others: if a file exists, choose another name or delete it yourself.
 - A command that can't be undone, or that may break something, needs `--confirm`. So far, these are `delete-file`, and `remove-package` if something still uses the package. Coding agents: add it only after the user agreed to that very call. For agents that connect through MCP, the program [asks the user itself](agents.md#allow-or-refuse-a-command).
 
 ## Add a command

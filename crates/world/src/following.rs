@@ -122,6 +122,21 @@ impl World {
         Ok(true)
     }
 
+    /// Puts the shapes of an entity where a motion begins at once, with all that follow it on
+    /// its path. None of them pushes or carries anyone on the way, and each waits where
+    /// someone is inside until it has room. Nobody is told that it arrived.
+    pub fn jump_with(&mut self, id: EntityId, motion: Motion) -> Result<(), Error> {
+        let follows = |other: &EntityId| self.front(*other).is_some_and(|(front, _)| front == id);
+        let behind: Vec<EntityId> = self.by_mover.values().copied().filter(follows).collect();
+        self.entity_mut(id)?.noticed.arrival = Some(motion);
+        let body = self.body_mut(id)?;
+        (body.motion, body.jumped) = (motion, true);
+        for other in behind {
+            self.body_mut(other)?.jumped = true;
+        }
+        Ok(())
+    }
+
     /// The distance on a path of what follows another one now, `others` behind it.
     fn distance_shared(
         &self,

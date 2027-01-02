@@ -34,7 +34,7 @@ An action has a name of up to 32 small letters, digits, `-` and `_`. A file can 
 
 An action has `does` or `request`, or neither. One with neither is the game's own, and a game can have 16 of these. [Scripts](#in-scripts) decide what they do.
 
-[Things that players carry](maps.md#things-to-push-and-carry) also react to one. It is called `throw` unless the map says otherwise.
+[Things that players carry](maps.md#things-to-push-and-carry) also react to one. It is called `throw` unless the map says otherwise. `compile-map` warns about a map that names an action which the controls don't have, for every property that [means an action](script-functions.md#means).
 
 ## In scripts
 

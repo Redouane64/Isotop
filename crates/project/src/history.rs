@@ -21,7 +21,7 @@ use sha2::{Digest, Sha256};
 
 use crate::commands::field;
 use crate::private::{PRIVATE, Writer, make_folder};
-use crate::values::{FilePath, GroupPath, MapPath};
+use crate::values::{FilePath, GroupPath, MapPath, NewFilePath};
 use crate::workspace::new_place;
 use crate::{Error, FolderName, NO_MAP, ProjectSettings, SettingsFile, Workspace, in_file, reason};
 
@@ -80,6 +80,14 @@ impl FileKind {
             false => Ok(()),
         }
     }
+}
+
+/// One of the texts that [`Workspace::write_all`] writes.
+pub struct NewText<'a> {
+    pub name: &'a str,
+    /// The version to replace. `None` for a file that is not there yet.
+    pub revision: Option<&'a str>,
+    pub text: &'a [u8],
 }
 
 /// Which way to go through the versions of a file.
@@ -204,32 +212,82 @@ impl Workspace {
         let fail = |message: String| kept.error(message);
         kind.check_size(new.unwrap_or_default()).map_err(fail)?;
         let writer = Writer::new(&kept.files).map_err(fail)?;
-        let old = kept.present(kept.read()?)?;
-        if revision(&old) != old_revision {
-            let error = fail("has changed since you read it".into());
-            let fix = format!("read it again with read-{}", kind.name());
-            return Err(error.with_fix(fix).into());
-        }
-        let old = Some(&*old);
-        if old == new {
-            return Ok(());
-        }
+        let old = kept.with_revision(kept.read()?, old_revision)?;
         if new.is_none() {
             kept.refuse_link()?;
         }
-        kept.steps(old)
-            .and_then(|steps| steps.clean(&kept.dir))
-            .map_err(fail)?;
-        let replaced = kept.replace(&writer, old, new, Step::Undo);
-        replaced.map_err(fail)?;
-        // What was undone belongs to a version that is now gone.
-        for (_, _, file) in kept.versions(Step::Redo).map_err(fail)? {
-            kept.dir
-                .remove_file(file)
-                .map_err(|error| fail(reason(&error)))?;
+        Ok(kept.put(&writer, &old, new).map_err(fail)?)
+    }
+
+    /// Adds or replaces several texts of a project. Checks all of them before it writes
+    /// the first, and nobody else changes the project meanwhile, so either all are
+    /// written or none.
+    pub fn write_all(&self, folder: &str, texts: &[NewText]) -> Result<(), commands::Error> {
+        let kind = FileKind::File;
+        let all = texts
+            .iter()
+            .map(|new| Kept::open(self, kind, folder, new.name));
+        let all: Vec<Kept> = all.collect::<Result<_, _>>()?;
+        let Some(first) = all.first() else {
+            return Ok(());
+        };
+        let writer = Writer::new(&first.files).map_err(|message| first.error(message))?;
+        let mut old = Vec::new();
+        for (i, (kept, new)) in all.iter().zip(texts).enumerate() {
+            let fail = |message: String| kept.error(message);
+            if all[..i].iter().any(|other| other.name == kept.name) {
+                return Err(fail("is there twice".into()).into());
+            }
+            kind.check_size(new.text).map_err(fail)?;
+            let now = kept.read()?;
+            old.push(match new.revision {
+                None => {
+                    make_folder_of(&writer, &kept.name).map_err(fail)?;
+                    let place = new_place(&kept.files, &kept.name, &kept.name);
+                    place.map_err(|error| error.inside(folder))?;
+                    None
+                }
+                Some(revision) => Some(kept.with_revision(now, revision)?),
+            });
         }
-        kept.forget_oldest().map_err(fail)?;
+        for (i, ((kept, new), before)) in all.iter().zip(texts).zip(&old).enumerate() {
+            let written = match before {
+                Some(before) => kept.put(&writer, before, Some(new.text)),
+                None => writer.write(kept.name.as_ref(), new.text),
+            };
+            if let Err(message) = written {
+                // A version that was kept for a step back stays, as after a program
+                // that was stopped here: `Kept::steps` finds it.
+                for (kept, before) in all.iter().zip(&old).take(i) {
+                    let _ = match before {
+                        Some(before) => writer.write(kept.name.as_ref(), before),
+                        None => kept.dir.remove_file(&kept.name).map_err(|e| reason(&e)),
+                    };
+                }
+                return Err(kept.error(message).into());
+            }
+        }
         Ok(())
+    }
+
+    /// Deletes a file of a project that is none of its texts, such as a picture. Nothing
+    /// is kept of it. Refuses folders and links.
+    pub fn delete_other(&self, folder: &str, name: &str) -> Result<(), commands::Error> {
+        let name: NewFilePath = field("file", name)?;
+        let files = self.find_project(folder)?;
+        let fail = |message: String| Error::new(&name, None, message).inside(folder);
+        let writer = Writer::new(&files).map_err(fail)?;
+        match writer.dir.symlink_metadata(&*name) {
+            Ok(found) if found.is_file() => {}
+            Ok(_) => return Err(fail("is a link or a folder, and not a file".into()).into()),
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+                let missing = in_file(&name, assets::Error::Missing);
+                return Err(missing.inside(folder).into());
+            }
+            Err(error) => return Err(fail(reason(&error)).into()),
+        }
+        let removed = writer.dir.remove_file(&*name);
+        Ok(removed.map_err(|error| fail(reason(&error)))?)
     }
 
     /// Takes the last change of a file back, or makes it again. Returns the
@@ -381,6 +439,32 @@ impl<'a> Kept<'a> {
             true => Ok(()),
             false => Err(self.error("is a link, and commands only change files".into())),
         }
+    }
+
+    /// The contents, if they still have this revision.
+    fn with_revision(&self, contents: Option<Vec<u8>>, wanted: &str) -> Result<Vec<u8>, Error> {
+        let old = self.present(contents)?;
+        if revision(&old) != wanted {
+            let error = self.error("has changed since you read it".into());
+            return Err(error.with_fix(format!("read it again with read-{}", self.kind.name())));
+        }
+        Ok(old)
+    }
+
+    /// Replaces or deletes the file, which has the contents `old`, and keeps them.
+    fn put(&self, writer: &Writer, old: &[u8], new: Option<&[u8]>) -> Result<(), String> {
+        let old = Some(old);
+        if old == new {
+            return Ok(());
+        }
+        self.steps(old)?.clean(&self.dir)?;
+        self.replace(writer, old, new, Step::Undo)?;
+        // What was undone belongs to a version that is now gone.
+        for (_, _, file) in self.versions(Step::Redo)? {
+            let removed = self.dir.remove_file(file);
+            removed.map_err(|error| reason(&error))?;
+        }
+        self.forget_oldest()
     }
 
     fn present(&self, contents: Option<Vec<u8>>) -> Result<Vec<u8>, Error> {

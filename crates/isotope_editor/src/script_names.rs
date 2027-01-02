@@ -2,8 +2,8 @@
 // Copyright (c) 2026 Redhouane Sobaihi
 
 //! Finds wrong names in the scripts of a project without running them: functions that don't
-//! exist, and properties that an entity doesn't have or share. Whatever may be right gives no
-//! warning.
+//! exist, properties that an entity doesn't have or share, and state that only another script
+//! can change. Whatever may be right gives no warning.
 
 use crate::definitions::functions;
 use content::Maps;
@@ -11,7 +11,7 @@ use map_api::Map;
 use project::{Error, is_from_package, split_package};
 use script_api::{Call, Function, Kind, Languages, MAX_SOURCE_BYTES, Written};
 use std::collections::{BTreeMap, BTreeSet, HashSet};
-use world::{EntityType, EntityTypes};
+use world::{EntityType, EntityTypes, Role};
 
 /// A last one counts the others.
 const MAX_WARNINGS: usize = 20;
@@ -19,6 +19,8 @@ const MAX_WARNINGS: usize = 20;
 const MAX_NAME: usize = 64;
 /// What the functions of an entity get first in every script on the server.
 const SELF: &str = "self";
+/// The function that changes a property.
+const SET: &str = "set";
 
 /// Warns about the project's own scripts. With a map and its name, only the view scripts
 /// count that it uses. `mistakes` has the scripts that could not be loaded, which are left
@@ -138,6 +140,11 @@ impl<'a> Names<'a> {
                 (Kind::Text, [Written::Text(entity), Written::Text(property), ..]) => {
                     self.shared_property(entity, property, line);
                 }
+                (Kind::Entity, [_, Written::Text(property), ..]) if function.name == SET => {
+                    if let Some(own) = own {
+                        self.state_of_others(own, property, line);
+                    }
+                }
                 _ => {}
             }
         }
@@ -185,6 +192,36 @@ impl<'a> Names<'a> {
             let close = closest(name, &mut properties)?;
             Some(format!("write {close:?}"))
         });
+    }
+
+    /// Nobody knows which entity a script changes here. But if only other types have this
+    /// property, and all of them as state, it fails whichever it is.
+    fn state_of_others(&mut self, own: &EntityType, name: &str, line: usize) {
+        let has = |entity_type: &&EntityType| {
+            let mut properties = entity_type.properties().iter();
+            properties.any(|property| property.name == name)
+        };
+        let is_state = |entity_type: &&EntityType| {
+            let mut properties = entity_type.properties().iter();
+            properties.any(|p| p.name == name && p.role == Role::State)
+        };
+        let owners: Vec<&EntityType> = self.types.iter().filter(has).collect();
+        // A script that is left out could have it too.
+        let is_sure = self.shared.is_some() && !has(&own) && owners.iter().all(is_state);
+        let Some(first) = owners.first().filter(|_| is_sure) else {
+            return;
+        };
+        let names: Vec<String> = owners.iter().map(|owner| quoted(owner.name())).collect();
+        let message = format!(
+            "only the script of {} can change its state {}",
+            names.join(" or "),
+            quoted(name)
+        );
+        let fix = match first.script() {
+            Some(_) => "`tell` a message that it hears with `told`, or make it a `property` there",
+            None => "`activate` the entity instead, because this type is the engine's",
+        };
+        self.found.add(line, message, || Some(fix.into()));
     }
 
     /// Scripts can create entities with any name, so one that the map lacks may be right.
@@ -325,7 +362,8 @@ mod tests {
             .with_script("scripts/chest.script");
         let lamp = EntityType::new("lamp", "Shines")
             .property("power", 1.0, "How bright")
-            .shares("power");
+            .shares("power")
+            .with_script("scripts/lamp.script");
         let mut types = EntityTypes::default();
         for entity_type in [chest, lamp] {
             types.register(entity_type).unwrap();
@@ -433,6 +471,31 @@ mod tests {
         );
         // It defines no type, or one of the project has replaced it.
         assert_eq!(found_in("scripts/other.script"), []);
+    }
+
+    #[test]
+    fn state_that_only_other_types_have_cannot_be_set() {
+        let other = || variable("other");
+        let calls = calls(&[
+            ("set", &[other(), text("uses"), Written::Other]),
+            ("set", &[Written::Other, text("uses"), Written::Other]),
+            // A map can choose these, so every script can change them.
+            ("set", &[other(), text("found"), Written::Other]),
+            ("set", &[other(), text("power"), Written::Other]),
+            // Nobody knows what these are, and reading is always allowed.
+            ("set", &[other(), variable("uses"), Written::Other]),
+            ("set", &[other(), text("unknown"), Written::Other]),
+            ("get", &[other(), text("uses")]),
+        ]);
+        let message = "only the script of \"chest\" can change its state \"uses\"";
+        let fix = "`tell` a message that it hears with `told`, or make it a `property` there";
+        let file = "scripts/lamp.script";
+        assert_eq!(found(file, &calls, None, true), [warning(1, message, fix)]);
+        // The other entity may be a chest too, or of a type in a script that is left out.
+        assert_eq!(found("scripts/chest.script", &calls, None, true), []);
+        assert_eq!(found(file, &calls, None, false), []);
+        // A file without a type of its own is not known well enough.
+        assert_eq!(found("scripts/other.script", &calls, None, true), []);
     }
 
     #[test]

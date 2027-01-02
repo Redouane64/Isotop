@@ -108,6 +108,23 @@ impl ShapeLine<'_> {
         self.replaced(edits.collect())
     }
 
+    /// The same for how far above the path its corners are.
+    pub fn with_heights_on_path(&self, new: impl Fn(f64) -> f64) -> String {
+        let edits = self.ups.iter().filter_map(|place| {
+            let old: f64 = self.text[place.clone()].parse().ok()?;
+            Some((place.clone(), number(new(old))))
+        });
+        self.replaced(edits.collect())
+    }
+
+    /// Without `from` and `to`, so that it follows all of its path.
+    pub fn along_whole_path(&self) -> String {
+        let parts = self.values.iter();
+        let parts = parts.filter(|(name, _)| ["from", "to"].contains(name));
+        let edits = parts.map(|(name, place)| (self.with_word(name, place.clone()), String::new()));
+        self.replaced(edits.collect())
+    }
+
     /// Where the radius of a point is written.
     fn radius_of(&self, point: usize) -> Option<Range<usize>> {
         let start = self.points[point].1[2].end;

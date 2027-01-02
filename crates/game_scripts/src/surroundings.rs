@@ -855,6 +855,28 @@ fn screen(list: &mut List) {
         },
     );
     list.while_running(
+        "cover_screen",
+        "Fades the view to a color, which then stays, as at the end of a game. View scripts \
+         and menus draw over it. `flash_screen` with the same color lets the view come back, \
+         and another `cover_screen` changes the color. Who joins later has not seen it.",
+        vec![
+            input(
+                "color",
+                Kind::Vector,
+                "Red, green and blue from 0 to 255, as in maps",
+            ),
+            seconds("How long it takes until nothing else is seen, up to 60"),
+            player(),
+        ],
+        vec![],
+        |host, inputs| {
+            let [Value::Vector(color), Value::Number(seconds), player] = inputs else {
+                return unexpected();
+            };
+            host.show(Effect::cover(rgb(*color)?, *seconds as f32)?, player)
+        },
+    );
+    list.while_running(
         "burst",
         "Shows glowing pieces that fly apart from a place and shrink, for less than a second. \
          Everyone sees them, but they touch nothing and make no sound. 64 can be seen at once.",

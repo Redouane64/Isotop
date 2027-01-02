@@ -146,10 +146,28 @@ impl Workspace {
     /// The folder of a project, which may not open.
     pub fn find_files(&self, folder: &str) -> Result<Folder, commands::Error> {
         let name: FolderName = field("folder", folder)?;
-        let files = find_folder(&self.folder_of(&name)?).map_err(|error| error.inside(&name))?;
-        // It could have become a link since `folder_of` looked.
+        self.files_at(&name, &self.folder_of(&name)?)
+    }
+
+    /// A project of the workspace to copy from, which can be another one than the only
+    /// one that commands may reach. Nothing in it is ever changed.
+    pub(crate) fn find_source(&self, name: &FolderName) -> Result<Folder, commands::Error> {
+        let path = self.folder.join(&**name);
+        if path.is_symlink() {
+            return Err(Error::new(name, None, "is a link").into());
+        }
+        let files = self.files_at(name, &path)?;
+        let file = ProjectSettings::FILE;
+        let found = files.find(file).map_err(|error| in_file(file, error));
+        found.map_err(|error| error.inside(name))?;
+        Ok(files)
+    }
+
+    fn files_at(&self, name: &FolderName, path: &Path) -> Result<Folder, commands::Error> {
+        let files = find_folder(path).map_err(|error| error.inside(name))?;
+        // It could have become a link since the caller looked.
         if files.path().parent() != self.folder.canonicalize().ok().as_deref() {
-            return Err(Error::new(&name, None, "is a link").into());
+            return Err(Error::new(name, None, "is a link").into());
         }
         Ok(files)
     }
@@ -167,6 +185,53 @@ impl Workspace {
                     }
                     return Err(error);
                 }
+            }
+        }
+        Ok(())
+    }
+
+    /// The same as [`write_new`](Self::write_new), but first makes the folders inside a
+    /// project that are missing. Never makes a folder beside the projects. Removes the new
+    /// folders again if a file can't be written.
+    pub fn write_new_in_folders(&self, files: &[NewFile]) -> Result<(), commands::Error> {
+        let mut made = Vec::new();
+        let written = (files.iter())
+            .try_for_each(|file| self.make_folders(file, &mut made))
+            .and_then(|()| self.write_new(files));
+        if written.is_err() {
+            for (dir, folder) in made.into_iter().rev() {
+                let _ = dir.remove_dir(folder);
+            }
+        }
+        written
+    }
+
+    /// Adds the folders that it made to `made`, the outer ones first.
+    fn make_folders(
+        &self,
+        file: &NewFile,
+        made: &mut Vec<(Dir, PathBuf)>,
+    ) -> Result<(), commands::Error> {
+        let path: NewFilePath = field(&file.input, &file.path)?;
+        let (folder, inside) = self.split(&path)?;
+        let fail = |error: std::io::Error| Error::new(&path, None, reason(&error));
+        let dir = folder.dir().map_err(fail)?;
+        let Some((parent, _)) = inside.rsplit_once('/') else {
+            return Ok(());
+        };
+        // Without a limit to one project, the first name is that of a project.
+        let projects = usize::from(self.project.is_none());
+        let mut place = PathBuf::new();
+        for (i, name) in parent.split('/').enumerate() {
+            place.push(name);
+            if i < projects {
+                continue;
+            }
+            match dir.create_dir(&place) {
+                Ok(()) => made.push((dir.try_clone().map_err(fail)?, place.clone())),
+                Err(error) if error.kind() == ErrorKind::AlreadyExists => {}
+                // `write_new` says what is wrong with a folder that can't be there.
+                Err(_) => break,
             }
         }
         Ok(())

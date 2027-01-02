@@ -31,6 +31,8 @@ pub struct Messages {
     /// their channel, or else that of `names`.
     pub name_colors: Vec<Color>,
     pub names_above: bool,
+    /// How the messages of the player themselves differ. Without it, they look as the others.
+    pub own: Option<Own>,
     /// What the game itself says.
     pub game: Writing,
     /// With the number of minutes since a message came.
@@ -57,6 +59,16 @@ pub struct Writing {
     pub color: Option<Color>,
 }
 
+/// How the messages that the player wrote themselves differ from those of the others.
+#[derive(Clone, Copy, Debug, Default, Deserialize)]
+#[serde(deny_unknown_fields, expecting = "a table")]
+pub struct Own {
+    /// Of the name, before every other color that it could have.
+    pub color: Option<Color>,
+    /// Of a box behind the message.
+    pub fill: Option<Color>,
+}
+
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields, expecting = "a table")]
 pub(super) struct ChannelFile {
@@ -73,6 +85,7 @@ pub(super) struct MessagesFile {
     pub names: Option<Writing>,
     pub name_colors: Option<Few<Color, MAX_NAME_COLORS>>,
     pub names_above: Option<bool>,
+    pub own: Option<Own>,
     pub game: Option<Writing>,
     pub time: Option<Text>,
     pub new: Option<Text>,
@@ -127,6 +140,7 @@ impl Messages {
             names: file.names.unwrap_or_default(),
             name_colors,
             names_above: file.names_above.unwrap_or_default(),
+            own: file.own,
             game: file.game.unwrap_or_default(),
             time: counts("time", file.time)?,
             new: counts("new", file.new)?.unwrap_or_else(|| format!("{{{COUNT}}}")),

@@ -5,13 +5,15 @@
 //! follows a path would go through a shape that never moves.
 
 use crate::maps::rounded;
+use content::Maps;
 use glam::{Quat, Vec3};
 use map_api::{Brush, Map};
 use paths::{Path, Paths};
-use physics_api::{Follow, Motion, Pose, Way};
+use physics_api::{Faces, Follow, Motion, Pose, Way};
 use project::Warning;
-use std::collections::BTreeMap;
-use world::World;
+use script_api::{Call, Languages, MAX_SOURCE_BYTES, Written};
+use std::collections::{BTreeMap, BTreeSet};
+use world::{EntityId, EntityType, EntityTypes, Meaning, Role, World};
 
 /// How far apart the places are at which a path is tried, in metres.
 const STEP: f64 = 0.25;
@@ -23,9 +25,16 @@ const GAP: f32 = 0.05;
 /// What lies along the path and is not higher than this above the lowest part of the
 /// train is its rails.
 const RAILS: f32 = 0.25;
-const MAX_HITS: usize = 20;
+/// Of one entity, so that one with many leaves room for the others.
+const MAX_HITS: usize = 10;
+const MAX_ALL_HITS: usize = 60;
 /// Keeps a hostile map from taking forever. In numbers that are compared, so less than a second.
 const MAX_WORK: usize = 300_000_000;
+/// How far apart the places are at which something is tried to change to another path, in
+/// metres.
+const SWITCH_STEP: f64 = 0.5;
+/// Longer ways are tried at places further apart.
+const MAX_SWITCH_STEPS: f64 = 400.0;
 
 /// Where an entity can go, with all that moves along with it.
 #[derive(Clone)]
@@ -34,6 +43,10 @@ pub struct Ride {
     pub entity: usize,
     /// Indices into `Map::movers`, and how they move.
     moves: Vec<(usize, Motion)>,
+    /// The other paths that its properties name, by their numbers.
+    named: Vec<u16>,
+    /// The other paths that something can lead it on to where they share a track.
+    sent: Vec<u16>,
 }
 
 impl Ride {
@@ -76,22 +89,178 @@ impl Ride {
     }
 }
 
-/// Of each entity that can go somewhere. `world` is made of `map`.
-pub fn rides(world: &World, map: &Map) -> Vec<Ride> {
+/// What the scripts of a project do with paths, as far as their text tells without
+/// running them. Nothing is known without a project, or of a script that can't be read.
+#[derive(Default)]
+pub struct Scripted {
+    /// The types whose own scripts lead shapes along a path.
+    travel: BTreeSet<String>,
+    /// The types whose own scripts set the `path` of an entity.
+    switch: BTreeSet<String>,
+    /// The paths that scripts lead something on to by their names. With a type if its
+    /// script only leads its own entities there.
+    sent: BTreeSet<(Option<String>, String)>,
+}
+
+impl Scripted {
+    pub fn read(maps: &Maps, languages: &Languages, types: &EntityTypes) -> Self {
+        let mut scripted = Self::default();
+        let scripts = maps
+            .project
+            .as_ref()
+            .map(|project| project.read_scripts(MAX_SOURCE_BYTES).0);
+        for (file, source) in scripts.unwrap_or_default() {
+            let own = types.iter().filter(|t| t.script() == Some(&*file));
+            let own: Vec<&str> = own.map(EntityType::name).collect();
+            scripted.add(&own, &languages.calls(&file, &source));
+        }
+        scripted
+    }
+
+    /// The calls of the script that makes the types `own`.
+    fn add(&mut self, own: &[&str], calls: &[Call]) {
+        let names = || own.iter().map(|name| (*name).to_owned());
+        for call in calls {
+            let path = match (&*call.function, call.inputs.get(1)) {
+                ("follow_path" | "put_on_path", path) => {
+                    self.travel.extend(names());
+                    path
+                }
+                ("set", Some(Written::Text(property))) if property == "path" => {
+                    self.switch.extend(names());
+                    call.inputs.get(2)
+                }
+                _ => continue,
+            };
+            let Some(Written::Text(path)) = path else {
+                continue;
+            };
+            match call.inputs.first() {
+                Some(Written::Variable(entity)) if entity == "self" => {
+                    let sent = names().map(|name| (Some(name), path.clone()));
+                    self.sent.extend(sent);
+                }
+                _ => {
+                    self.sent.insert((None, path.clone()));
+                }
+            }
+        }
+    }
+}
+
+/// Of each entity that can go somewhere. `world` is made of `map`. A type that doesn't say
+/// where it goes is only one of them if its script leads shapes along a path.
+pub fn rides(world: &World, map: &Map, scripted: &Scripted) -> Vec<Ride> {
     let mover = |id| world.body(id).ok().map(|body| body.mover);
     let ids = world.ids().filter_map(|id| Some((id, mover(id)?)));
+    let switches = switches(world, scripted);
     let rides = ids.filter_map(|(id, first)| {
-        let tour = world.tour(id).ok()?.into_iter();
+        let entity_type = world.type_of(id).ok()?;
+        let tour = match entity_type.can_tour() {
+            true => world.tour(id).ok()?,
+            false if scripted.travel.contains(entity_type.name()) => {
+                along_path(world, id).into_iter().collect()
+            }
+            false => Vec::new(),
+        };
         let moves: Vec<_> = tour
+            .into_iter()
             .filter_map(|(id, motion)| Some((mover(id)?, motion)))
             .collect();
         let goes = moves.iter().any(|(_, motion)| motion.leads_away());
         goes.then(|| Ride {
             entity: map.movers[first].entity,
             moves,
+            named: named_paths(world, id, false),
+            sent: sent_paths(world, id, scripted, &switches),
         })
     });
     rides.collect()
+}
+
+/// The whole path that the `path` of an entity names, for a type that doesn't say where it
+/// goes, such as one of a script. That leads its shapes with `follow_path`, which takes
+/// `axles` and `faces` as these properties say if the type has them, and otherwise turns
+/// everywhere around its middle.
+fn along_path(world: &World, id: EntityId) -> Option<(EntityId, Motion)> {
+    let (number, path) = world.paths().find(world.get(id, "path").ok()?)?;
+    let axles = world.get(id, "axles").unwrap_or(0.0).max(0.0);
+    let faces = world.get(id, "faces").ok().and_then(Faces::named);
+    let home = world.home_on(id, path, axles).ok()?;
+    let (from, to) = path.room(axles).unwrap_or((home, home + path.length()));
+    let follow = Follow {
+        path: number,
+        home,
+        home_path: number,
+        from,
+        to,
+        start: 0,
+        enter: 0.0,
+        speed: 1.0,
+        gain: 1.0,
+        axles: axles as f32,
+        faces: faces.unwrap_or(Faces::Everywhere),
+    };
+    Some((id, follow.into()))
+}
+
+/// The paths that an entity names in other properties than `path`, or in that one too.
+fn named_paths(world: &World, id: EntityId, with_path: bool) -> Vec<u16> {
+    let Ok(entity_type) = world.type_of(id) else {
+        return Vec::new();
+    };
+    let properties = entity_type.properties().iter().filter(|property| {
+        let names_path = property.allows.meaning == Some(Meaning::Path);
+        names_path && property.role == Role::Setting && (with_path || property.name != "path")
+    });
+    let names = properties.filter_map(|property| world.get::<&str>(id, &property.name).ok());
+    let mut paths: Vec<u16> = names
+        .filter_map(|name| Some(world.paths().find(name)?.0))
+        .collect();
+    paths.sort_unstable();
+    paths.dedup();
+    paths
+}
+
+/// The entities whose scripts set the `path` of an entity, with the names in their
+/// properties and the paths that they name.
+fn switches<'a>(world: &'a World, scripted: &Scripted) -> Vec<(Vec<&'a str>, Vec<u16>)> {
+    let ids = world
+        .ids()
+        .filter_map(|id| Some((id, world.type_of(id).ok()?)));
+    let ids = ids.filter(|(_, entity_type)| scripted.switch.contains(entity_type.name()));
+    let switches = ids.map(|(id, entity_type)| {
+        let texts = entity_type.properties().iter();
+        let texts = texts.filter_map(|property| world.get::<&str>(id, &property.name).ok());
+        let names = texts.flat_map(str::split_whitespace).collect();
+        (names, named_paths(world, id, true))
+    });
+    switches.collect()
+}
+
+/// The paths that a script can lead an entity on to: those that a script names itself, and
+/// those that an entity of `switches` names together with this one.
+fn sent_paths(
+    world: &World,
+    id: EntityId,
+    scripted: &Scripted,
+    switches: &[(Vec<&str>, Vec<u16>)],
+) -> Vec<u16> {
+    let type_name = world.type_of(id).ok().map(EntityType::name);
+    let by_name = scripted.sent.iter().filter_map(|(only, path)| {
+        let is_meant = only.is_none() || only.as_deref() == type_name;
+        is_meant.then_some(world.paths().find(path)?.0)
+    });
+    let name = world.name(id).ok().filter(|name| !name.is_empty());
+    let with_it = switches
+        .iter()
+        .filter(|(names, _)| name.is_some_and(|name| names.contains(&name)));
+    let mut paths: Vec<u16> = by_name
+        .chain(with_it.flat_map(|(_, paths)| paths.iter().copied()))
+        .collect();
+    paths.sort_unstable();
+    paths.dedup();
+    paths
 }
 
 /// A piece of a path where something goes through a shape.
@@ -104,6 +273,8 @@ pub struct Hit {
     /// Distances on the path, in metres. The second can be past the end of a closed one.
     pub from: f64,
     pub to: f64,
+    /// It is not the path that the entity begins on, but one that it can change to.
+    pub is_other: bool,
     /// Of the shape or model, if the file has lines.
     line: Option<usize>,
     /// Where it begins on the path.
@@ -117,8 +288,12 @@ impl Hit {
             Some(line) => format!("the shape on line {line}"),
             None => "a shape".into(),
         };
+        let path = match self.is_other {
+            true => "another path that it can take",
+            false => "its path",
+        };
         format!(
-            "goes through {shape} from {:.1} m to {:.1} m on its path",
+            "goes through {shape} from {:.1} m to {:.1} m on {path}",
             self.from, self.to
         )
     }
@@ -130,9 +305,10 @@ impl Hit {
             file: file.into(),
             line: entity.line,
             message: format!(
-                "the {} {} {:?}, first near {x} {y} {z}",
+                "the {} {}{} {:?}, first near {x} {y} {z}",
                 entity.type_name,
                 self.summary(),
+                if self.is_other { "," } else { "" },
                 path.name,
             ),
             fix: Some("make room there, or bend the path around it".into()),
@@ -163,7 +339,7 @@ impl Found {
         let rest = self.is_cut.then(|| Warning {
             file: file.into(),
             line: None,
-            message: "this check has stopped here, so trains can go through more \
+            message: "this check has left some out, so trains can go through more \
                       shapes than these"
                 .into(),
             fix: None,
@@ -182,22 +358,35 @@ pub fn hits(map: &Map, rides: &[Ride]) -> Found {
         .iter()
         .chain(still.flat_map(|model| &model.brushes));
     let still: Vec<_> = still.map(|brush| (brush.line, Solid::of(brush))).collect();
-    for ride in rides {
-        for &(mover, motion) in &ride.moves {
+    'ride: for ride in rides {
+        let listed = found.hits.len();
+        let Some(ways) = ways(ride, &paths, &mut work) else {
+            found.is_cut = true;
+            return found;
+        };
+        // The rails of every path that it can be on.
+        let own: Vec<u16> = ways.iter().filter_map(|moves| first(moves)).collect();
+        let own: Vec<_> = own.iter().filter_map(|n| paths.get(*n)).collect();
+        let moves = ways.iter().enumerate();
+        for (other, &(mover, motion)) in
+            moves.flat_map(|(i, moves)| moves.iter().map(move |m| (i, m)))
+        {
             let Way::Follow(follow) = motion.way() else {
                 continue;
             };
-            let Some(path) = paths.get(follow.path) else {
+            let (Some(path), Some(home_path)) =
+                (paths.get(follow.path), paths.get(follow.home_path))
+            else {
                 continue;
             };
             let train: Vec<_> = map.solids_of(mover).map(Solid::of).collect();
-            let (home, _) = follow.touch(follow.home, path);
+            let (home, _) = follow.touch(follow.home, home_path);
             let lowest = train.iter().map(|solid| solid.min.z);
             let rails = lowest.fold(f32::MAX, f32::min) - home.z + RAILS;
             let is_rail = |(line, solid): &&(Option<usize>, Solid)| {
-                let own = line.and_then(|line| map.followed_by(line));
-                let is_own = own.is_some_and(|own| own.path == *path);
-                is_own && solid.height_above(path) <= rails
+                let laid = line.and_then(|line| map.followed_by(line));
+                let laid = laid.filter(|laid| own.iter().any(|path| laid.path == **path));
+                laid.is_some_and(|laid| solid.height_above(&laid.path) <= rails)
             };
             let walls: Vec<_> = still.iter().filter(|wall| !is_rail(wall)).collect();
             let way = follow.to - follow.from;
@@ -228,9 +417,13 @@ pub fn hits(map: &Map, rides: &[Ride]) -> Found {
                             (found.hits[*hit].to, *last) = (at, step);
                             continue;
                         }
-                        if found.hits.len() == MAX_HITS {
+                        if found.hits.len() == MAX_ALL_HITS {
                             found.is_cut = true;
                             return found;
+                        }
+                        if found.hits.len() - listed == MAX_HITS {
+                            found.is_cut = true;
+                            continue 'ride;
                         }
                         open.insert(*line, (found.hits.len(), step));
                         let at = match path.is_closed() {
@@ -242,6 +435,7 @@ pub fn hits(map: &Map, rides: &[Ride]) -> Found {
                             path: follow.path.into(),
                             from: at,
                             to: at,
+                            is_other: other > 0,
                             line: *line,
                             place: path.at(at).place,
                         });
@@ -251,6 +445,97 @@ pub fn hits(map: &Map, rides: &[Ride]) -> Found {
         }
     }
     found
+}
+
+/// The number of the path that the first of these follows.
+fn first(moves: &[(usize, Motion)]) -> Option<u16> {
+    match moves.first()?.1.way() {
+        Way::Follow(follow) => Some(follow.path),
+        _ => None,
+    }
+}
+
+/// How everything of a ride moves on each path that it can be on: first as the map has it,
+/// and then on every other path that its properties name, or that something can lead it on
+/// to and that is the same as one of the others where all of it has room, so that it can
+/// change there. `None` if that took too much `work`.
+fn ways(ride: &Ride, paths: &Paths, work: &mut usize) -> Option<Vec<Vec<(usize, Motion)>>> {
+    let mut ways = vec![ride.moves.clone()];
+    let follows = |moves: &[(usize, Motion)]| -> Option<Vec<(usize, Follow)>> {
+        let follows = moves.iter().map(|(mover, motion)| match motion.way() {
+            Way::Follow(follow) => Some((*mover, follow)),
+            _ => None,
+        });
+        follows.collect()
+    };
+    // Only what goes along one path all together can change to another one.
+    if !follows(&ride.moves)
+        .is_some_and(|all| all.iter().all(|f| Some(f.1.path) == first(&ride.moves)))
+    {
+        return Some(ways);
+    }
+    let mut next = 0;
+    while let Some(moves) = ways.get(next).and_then(|moves| follows(moves)) {
+        next += 1;
+        let lead = moves[0].1;
+        let Some(here) = paths.get(lead.path) else {
+            continue;
+        };
+        // How far it reaches behind and ahead of the first one.
+        let ends = moves.iter().map(|(_, follow)| {
+            let (behind, half) = (lead.from - follow.from, f64::from(follow.axles) / 2.0);
+            (-behind - half, -behind + half)
+        });
+        let (back, front) = ends.fold((0.0, 0.0), |(a, b): (f64, f64), (c, d)| {
+            (a.min(c), b.max(d))
+        });
+        let mut number = 0;
+        while let Some(other) = paths.get(number) {
+            let is_tried = ways.iter().any(|moves| first(moves) == Some(number));
+            let mut joins = !is_tried && ride.named.contains(&number);
+            let steps = match !is_tried && !joins && ride.sent.contains(&number) {
+                false => 0,
+                true => ((lead.to - lead.from).abs() / SWITCH_STEP).clamp(1.0, MAX_SWITCH_STEPS)
+                    as usize,
+            };
+            for step in 0..steps {
+                *work = work.checked_sub(100 * (here.parts().len() + other.parts().len()))?;
+                let at = lead.from + (lead.to - lead.from) * (step as f64 + 0.5) / steps as f64;
+                if here.shared(other, at, (at + back, at + front)).is_some() {
+                    joins = true;
+                    break;
+                }
+            }
+            if joins {
+                ways.push(on_path(&moves, number, other));
+            }
+            number += 1;
+        }
+    }
+    Some(ways)
+}
+
+/// The same ride along the whole of another path.
+fn on_path(moves: &[(usize, Follow)], number: u16, path: &Path) -> Vec<(usize, Motion)> {
+    let lead = moves[0].1;
+    let behind = |follow: &Follow| lead.from - follow.from;
+    let (mut from, mut to) = (0.0_f64, path.length());
+    for (_, follow) in moves {
+        if let Some((first, last)) = path.room(follow.axles.into()) {
+            from = from.max(first + behind(follow));
+            to = to.min(last + behind(follow));
+        }
+    }
+    let moves = moves.iter().map(|(mover, follow)| {
+        let follow = Follow {
+            path: number,
+            from: from - behind(follow),
+            to: to.max(from) - behind(follow),
+            ..*follow
+        };
+        (*mover, follow.into())
+    });
+    moves.collect()
 }
 
 /// What matters of a convex shape to find out whether it is in another one.
@@ -354,17 +639,55 @@ mod tests {
         box min 1 -0.5 0.2 max 3 0.5 1.5 texture a entity train\n\
         entity train name train path line axles 1\n";
 
-    fn tried(lines: &str) -> Found {
+    /// What a script tells that makes the types `own` and has these calls.
+    fn script(own: &[&str], calls: &[(&str, &[Written])]) -> Scripted {
+        let calls = calls.iter().map(|(function, inputs)| Call {
+            function: (*function).into(),
+            line: 1,
+            inputs: inputs.to_vec(),
+        });
+        let mut scripted = Scripted::default();
+        scripted.add(own, &calls.collect::<Vec<_>>());
+        scripted
+    }
+
+    fn text(text: &str) -> Written {
+        Written::Text(text.into())
+    }
+
+    fn variable(name: &str) -> Written {
+        Written::Variable(name.into())
+    }
+
+    /// A script of another type that leads something on to the path `side`.
+    fn to_side() -> Scripted {
+        let inputs = [variable("train"), text("path"), text("side")];
+        script(&["points"], &[("set", &inputs)])
+    }
+
+    fn tried_by(scripted: &Scripted, more: Option<EntityType>, lines: &str) -> (Found, Map) {
         let map = format!("isotope-map 1\nspawn at 0 0 9\n{lines}");
         let map = map_text::parse(map.as_bytes()).unwrap();
         let mut registry = modules::assemble(crate::MODULES).unwrap();
-        let mut world = World::new(registry.take().unwrap(), TICK);
+        let mut types: EntityTypes = registry.take().unwrap();
+        if let Some(more) = more {
+            types.register(more).unwrap();
+        }
+        let mut world = World::new(types, TICK);
         assert_eq!(game_server::create_entities(&mut world, &map).total, 0);
-        hits(&map, &rides(&world, &map))
+        (hits(&map, &rides(&world, &map, scripted)), map)
+    }
+
+    fn tried(lines: &str) -> Found {
+        tried_by(&Scripted::default(), None, lines).0
     }
 
     fn found(lines: &str) -> Vec<(f64, f64, Option<usize>)> {
-        let found = tried(lines);
+        found_by(&Scripted::default(), lines)
+    }
+
+    fn found_by(scripted: &Scripted, lines: &str) -> Vec<(f64, f64, Option<usize>)> {
+        let found = tried_by(scripted, None, lines).0;
         assert!(!found.is_cut);
         let hits = found.hits.iter();
         hits.map(|hit| (hit.from, hit.to, hit.line)).collect()
@@ -409,6 +732,229 @@ mod tests {
         assert_eq!(found(&format!("{LINE}{beside}")), []);
     }
 
+    fn messages(scripted: &Scripted, cart: EntityType, lines: &str) -> Vec<String> {
+        let (found, map) = tried_by(scripted, Some(cart), lines);
+        assert!(!found.is_cut);
+        let warnings = found.warnings("a.map", &map);
+        warnings.into_iter().map(|w| w.message).collect()
+    }
+
+    /// The messages if the script of the cart leads it along a path that is not known.
+    fn tried_with(cart: EntityType, lines: &str) -> Vec<String> {
+        let follows = script(
+            &["cart"],
+            &[("follow_path", &[variable("self"), Written::Other])],
+        );
+        messages(&follows, cart, lines)
+    }
+
+    /// A type as a script makes it: shapes and a `path`, and nothing that says where it goes.
+    fn cart() -> EntityType {
+        EntityType::new("cart", "")
+            .property("path", "", "")
+            .means(Meaning::Path)
+            .needs_shapes()
+    }
+
+    #[test]
+    fn a_type_with_a_path_is_only_tried_if_its_script_leads_along_paths() {
+        let cart_on_line = LINE.replace("entity train name train path line axles 1", "");
+        let wall = "box min 10 -2 0 max 10.5 2 3 texture a";
+        let lines = format!("{cart_on_line}entity cart name train path line\n{wall}");
+        assert_eq!(tried_with(cart(), &lines).len(), 1);
+        let puts = script(&["cart"], &[("put_on_path", &[])]);
+        assert_eq!(messages(&puts, cart(), &lines).len(), 1);
+        // Its `path` can be one that it stands across. Nothing is known without scripts,
+        // and the scripts of other types and other functions tell nothing.
+        assert_eq!(messages(&Scripted::default(), cart(), &lines), [""; 0]);
+        let other = script(
+            &["lift"],
+            &[("follow_path", &[variable("self"), text("line")])],
+        );
+        assert_eq!(messages(&other, cart(), &lines), [""; 0]);
+        let reads = [variable("self"), text("path")];
+        let sets = [variable("self"), text("path"), text("line")];
+        let stands = script(&["cart"], &[("get", &reads), ("set", &sets)]);
+        assert_eq!(messages(&stands, cart(), &lines), [""; 0]);
+    }
+
+    #[test]
+    fn the_hits_of_one_ride_leave_room_for_the_next() {
+        // The first wagon meets 15 walls, and the second one behind them a single one.
+        let walls =
+            (0..15).map(|i| format!("box min {} -1 0 max {} 1 3 texture a\n", 4 * i, 4 * i + 1));
+        let walls: String = walls.collect();
+        let lines = format!(
+            "path line at -9 0 0 at 300 0 0\npath far at -9 50 0 at 300 50 0\n\
+             box min -8 -0.5 0 max -7 0.5 1 texture a entity a\n\
+             box min -8 49.5 0 max -7 50.5 1 texture a entity b\n\
+             entity train name a path line\nentity train name b path far\n\
+             box min 100 49 0 max 101 51 3 texture a\n{walls}"
+        );
+        let found = tried(&lines);
+        assert!(found.is_cut);
+        let of = |entity| found.hits.iter().filter(|hit| hit.entity == entity).count();
+        assert_eq!((of(0), of(1)), (MAX_HITS, 1));
+    }
+
+    #[test]
+    fn any_type_with_shapes_and_a_path_is_tried() {
+        let cart_on_line = LINE.replace("entity train name train path line axles 1", "");
+        let cart_on_line = format!("{cart_on_line}entity cart name train path line\n");
+        assert_eq!(tried_with(cart(), &cart_on_line), [""; 0]);
+        let wall = "box min 10 -2 0 max 10.5 2 3 texture a";
+        let [hit] = &tried_with(cart(), &format!("{cart_on_line}{wall}"))[..] else {
+            panic!();
+        };
+        let expected = "the cart goes through the shape on line 7 from ";
+        assert!(hit.starts_with(expected), "{hit}");
+        assert!(hit.contains(" on its path \"line\", first near "), "{hit}");
+        // Not one without a path, or with a path that something else is meant to follow.
+        let free = cart_on_line.replace("path line\n", "\n");
+        assert_eq!(tried_with(cart(), &format!("{free}{wall}")), [""; 0]);
+        let other = EntityType::new("cart", "")
+            .property("route", "", "")
+            .means(Meaning::Path)
+            .needs_shapes();
+        let route = cart_on_line.replace("path line\n", "route line\n");
+        assert_eq!(tried_with(other, &format!("{route}{wall}")), [""; 0]);
+    }
+
+    /// Two tracks that are the same for 12 m, and a wagon of 2 m that begins on `main`.
+    const POINTS: &str = "path main  at 0 0 0  at 40 0 0\n\
+        path side  at 0 0 0  at 12 0 0 radius 4  at 30 18 0\n\
+        box min 1 -0.5 0.2 max 3 0.5 1.5 texture a entity train\n\
+        entity train name train path main axles 1\n";
+
+    #[test]
+    fn a_path_that_shares_a_track_is_tried_too() {
+        assert_eq!(found_by(&to_side(), POINTS), []);
+        // On the track that only the other path has.
+        let wall = "box min 24 10 0 max 25 14 3 texture a";
+        let (found, map) = tried_by(&to_side(), None, &format!("{POINTS}{wall}"));
+        let [hit] = &found.hits[..] else {
+            panic!("{found:?}");
+        };
+        assert!(hit.is_other && hit.path == 1 && hit.line == Some(7));
+        let message = &found.warnings("a.map", &map)[0].message;
+        let expected = "the train goes through the shape on line 7 from ";
+        assert!(message.starts_with(expected), "{message}");
+        assert!(
+            message.contains(" on another path that it can take, \"side\", first near "),
+            "{message}"
+        );
+    }
+
+    /// A lever as a script makes it, which can set the `path` of what it names.
+    fn lever() -> EntityType {
+        let lever = EntityType::new("points", "").property("train", "", "");
+        lever.property("branch", "", "").means(Meaning::Path)
+    }
+
+    fn sets_path(own: &[&str], entity: &str, path: Written) -> Scripted {
+        script(own, &[("set", &[variable(entity), text("path"), path])])
+    }
+
+    #[test]
+    fn a_path_that_shares_a_track_is_only_tried_if_something_leads_there() {
+        let wall = "box min 24 10 0 max 25 14 3 texture a\n";
+        let lines = format!("{POINTS}{wall}");
+        let is_tried = |scripted: &Scripted, lines: &str| {
+            let (found, _) = tried_by(scripted, Some(lever()), lines);
+            assert!(!found.is_cut && found.hits.iter().all(|hit| hit.is_other));
+            !found.hits.is_empty()
+        };
+        // Nothing switches the points, or only to another path, or only something else.
+        assert!(!is_tried(&Scripted::default(), &lines));
+        assert!(!is_tried(
+            &sets_path(&["points"], "train", text("main")),
+            &lines
+        ));
+        assert!(!is_tried(
+            &sets_path(&["points"], "self", text("side")),
+            &lines
+        ));
+        assert!(!is_tried(
+            &sets_path(&["points"], "train", Written::Other),
+            &lines
+        ));
+        // A script names the path, for any entity or for those of its own type.
+        assert!(is_tried(&to_side(), &lines));
+        assert!(is_tried(
+            &sets_path(&["train"], "self", text("side")),
+            &lines
+        ));
+        let follows = [variable("self"), text("side"), Written::Other];
+        assert!(is_tried(
+            &script(&["train"], &[("follow_path", &follows)]),
+            &lines
+        ));
+        // An entity whose script sets a path names the train and the path.
+        let sets = sets_path(&["points"], "train", Written::Other);
+        let with = |lever: &str| format!("{lines}entity points {lever}\n");
+        assert!(is_tried(&sets, &with("train train branch side")));
+        assert!(!is_tried(&sets, &with("train other branch side")));
+        assert!(!is_tried(&sets, &with("train train branch main")));
+        assert!(!is_tried(
+            &Scripted::default(),
+            &with("train train branch side")
+        ));
+    }
+
+    #[test]
+    fn a_path_that_only_crosses_or_is_too_short_to_change_is_not_tried() {
+        let found = |lines: &str| found_by(&to_side(), lines);
+        let wall = "box min 24 10 0 max 25 14 3 texture a";
+        // It crosses the first one, and then it touches it the other way round.
+        let crossing = POINTS.replace(
+            "path side  at 0 0 0  at 12 0 0",
+            "path side  at 6 -9 0  at 12 0 0",
+        );
+        assert_eq!(found(&format!("{crossing}{wall}")), []);
+        let back = POINTS.replace(
+            "path side  at 0 0 0  at 12 0 0 radius 4  at 30 18 0",
+            "path side  at 30 18 0  at 12 0 0 radius 4  at 0 0 0",
+        );
+        assert_ne!(back, POINTS);
+        assert_eq!(found(&format!("{back}{wall}")), []);
+        // The same for less than the wagon is long between its axles.
+        let short = POINTS.replace("axles 1", "axles 12");
+        assert_eq!(found(&format!("{short}{wall}")), []);
+        // The path of another train beside it, which shares nothing.
+        let apart = POINTS.replace(
+            "path side  at 0 0 0  at 12 0 0",
+            "path side  at 0 3 0  at 12 3 0",
+        );
+        assert_eq!(found(&format!("{apart}{wall}")), []);
+    }
+
+    #[test]
+    fn the_rails_of_both_tracks_are_no_wall() {
+        let rails = "sweep main min -0.6 -0.1 max -0.4 0.3 texture a\n\
+            sweep side min -0.6 -0.1 max -0.4 0.3 texture a\n";
+        assert_eq!(found_by(&to_side(), &format!("{POINTS}{rails}")), []);
+    }
+
+    #[test]
+    fn a_path_that_another_property_names_is_tried_too() {
+        let cart = cart().property("siding", "", "").means(Meaning::Path);
+        let wall = "box min 24 10 0 max 25 14 3 texture a";
+        // They meet only at a point, so nothing but the property tells.
+        let lines = "path main  at 0 0 0  at 40 0 0\n\
+            path side  at 0 0 0  at 30 18 0\n\
+            box min 1 -0.5 0.2 max 3 0.5 1.5 texture a entity train\n";
+        let plain = format!("{lines}entity cart name train path main\n{wall}");
+        assert_eq!(tried_with(cart.clone(), &plain), [""; 0]);
+        let named = format!("{lines}entity cart name train path main siding side\n{wall}");
+        let [hit] = &tried_with(cart, &named)[..] else {
+            panic!();
+        };
+        assert!(
+            hit.contains("another path that it can take, \"side\""),
+            "{hit}"
+        );
+    }
+
     #[test]
     fn a_closed_path_is_tried_all_around() {
         let round = "path round  at 0 0 0 radius 3  at 10 0 0 radius 3  at 10 10 0 radius 3 \
@@ -434,12 +980,16 @@ mod tests {
         assert!(tried(&map).is_cut);
         assert!(start.elapsed().as_secs() < 20);
         // Too many hits end it too.
+        let mut map = "path line at -9 0 0 at 300 0 0\n".to_owned();
+        for i in 0..10 {
+            map += &format!(
+                "box min -8 -0.5 0.{i} max -7 0.5 0.{i}5 texture a entity t{i}\n\
+                 entity train name t{i} path line\n"
+            );
+        }
         let walls =
-            (0..40).map(|i| format!("box min {} -1 0 max {} 1 3 texture a\n", 4 * i, 4 * i + 1));
-        let walls: String = walls.collect();
-        let train = "path line at -9 0 0 at 300 0 0\nbox min -8 -0.5 0 max -7 0.5 1 texture a entity t\n\
-            entity train name t path line\n";
-        let found = tried(&format!("{train}{walls}"));
-        assert!(found.is_cut && found.hits.len() == MAX_HITS);
+            (0..40).map(|i| format!("box min {} -1 0 max {} 1 30 texture a\n", 4 * i, 4 * i + 1));
+        let found = tried(&format!("{map}{}", walls.collect::<String>()));
+        assert!(found.is_cut && found.hits.len() == MAX_ALL_HITS);
     }
 }

@@ -7,6 +7,7 @@ use crate::functions::{Host, List, Results, steps, text, unexpected};
 use paths::Path;
 use physics_api::{Faces, Follow, Motion, Way};
 use script_api::{Kind, Parameter, Value};
+use world::EntityId;
 
 /// Metres per second that something on a path gains in a second.
 const GAIN: f64 = 1.0;
@@ -30,6 +31,20 @@ pub fn define(list: &mut List) {
             [Value::Text(name)] => {
                 let (_, path) = find(host.world.paths(), name)?;
                 Ok(vec![Value::Number(path.length())])
+            }
+            _ => unexpected(),
+        },
+    );
+    list.while_running(
+        "path_closed",
+        "Tells whether a path of the map is closed: its end leads on to its start, so what \
+         follows it can go round and round.",
+        vec![path()],
+        vec![input("closed", Kind::Bool, "False for one with two ends")],
+        |host, inputs| match inputs {
+            [Value::Text(name)] => {
+                let (_, path) = find(host.world.paths(), name)?;
+                Ok(vec![Value::Bool(path.is_closed())])
             }
             _ => unexpected(),
         },
@@ -83,6 +98,32 @@ pub fn define(list: &mut List) {
         },
     );
     list.while_running(
+        "path_speed",
+        "Tells how fast the shapes of an entity go along the path that they follow now, also \
+         while they speed up or brake.",
+        vec![input("entity", Kind::Entity, "One with shapes")],
+        vec![input(
+            "speed",
+            Kind::Number,
+            "In metres per second. Negative on the way to the start of the path, and 0 if they \
+             stand or follow no path",
+        )],
+        |host, inputs| match inputs {
+            [Value::Entity(id)] => {
+                let motion = host.world.body(*id).map_err(text)?.motion;
+                let Way::Follow(follow) = motion.way() else {
+                    return Ok(vec![Value::Number(0.0)]);
+                };
+                let passed = host.world.tick().saturating_sub(follow.start);
+                let per_step = f64::from(follow.speed_at(passed));
+                let speed = per_step / host.world.step_length().as_secs_f64();
+                let signed = if follow.goes_back() { -speed } else { speed };
+                Ok(vec![Value::Number(signed)])
+            }
+            _ => unexpected(),
+        },
+    );
+    list.while_running(
         "path_shared",
         "Tells how far along another path the shapes of an entity are, if `follow_path` can lead \
          them on along it now without a jerk. That is so if both paths are the same, and lead \
@@ -117,20 +158,24 @@ pub fn define(list: &mut List) {
          follows the path. Call it again for another distance or speed on the way: nothing \
          jerks, unless they have to turn back. With another path, they go on along that just as \
          smoothly if `path_shared` tells a distance, and otherwise get there at once and start \
-         anew. They stop if something is in the way.",
+         anew. They stop if something is in the way. Without a distance they go to the end of \
+         the path, or to its start with a negative speed. On a closed path they then go round \
+         and round, until another call says where to stop.",
         vec![
             input("entity", Kind::Entity, "One with shapes"),
             path(),
             input(
                 "speed",
                 Kind::Number,
-                "The fastest they get, in metres per second",
+                "The fastest they get, in metres per second. Without a distance, a negative one \
+                 leads back to the start of the path",
             ),
             input(
                 "distance",
                 Kind::Number,
                 "Where they stop, in metres from the start of the path, as `path_distance` tells \
-                 it. Unless given, the end of the path, or never on a closed one",
+                 it. Unless given, the end of the path that the speed leads to, or never on a \
+                 closed one",
             )
             .optional(),
             input(
@@ -165,6 +210,90 @@ pub fn define(list: &mut List) {
         vec![],
         follow,
     );
+    list.while_running(
+        "put_on_path",
+        "Puts the shapes of an entity on a path at once, this far from its start, where they \
+         stand still. All that follow them come along, as far behind as before. Nobody is \
+         carried there or pushed: whoever rides stays where they are, and shapes wait to appear \
+         where a player is inside them. `arrived` is not called.",
+        vec![
+            input("entity", Kind::Entity, "One with shapes"),
+            path(),
+            input(
+                "distance",
+                Kind::Number,
+                "In metres from the start of the path, as `path_distance` tells it. On an open \
+                 path, the nearest one where all of them have room",
+            ),
+            input("faces", Kind::Text, "As for `follow_path`").optional(),
+            input("axles", Kind::Number, "As for `follow_path`").optional(),
+        ],
+        vec![],
+        put,
+    );
+}
+
+fn facing(faces: &Value) -> Result<Faces, String> {
+    match faces {
+        Value::Text(name) => Faces::named(name)
+            .ok_or_else(|| "`faces` must be one of `nowhere`, `sides`, `everywhere`".to_string()),
+        _ => Ok(Faces::Everywhere),
+    }
+}
+
+fn number(value: &Value, default: f64) -> f64 {
+    match value {
+        Value::Number(number) => *number,
+        _ => default,
+    }
+}
+
+/// The distance on a path that belongs to where the map puts an entity, and the number of
+/// that path: on every path, it is turned as it was on its first one.
+fn home(
+    host: &Host,
+    id: EntityId,
+    (number, path): (u16, &Path),
+    axles: f64,
+) -> Result<(f64, u16), String> {
+    match host.world.body(id).map_err(text)?.motion.way() {
+        Way::Follow(old) if old.home_path != number => Ok((old.home, old.home_path)),
+        _ => Ok((host.world.home_on(id, path, axles).map_err(text)?, number)),
+    }
+}
+
+fn put(host: &mut Host, inputs: &[Value]) -> Results {
+    let [
+        Value::Entity(id),
+        Value::Text(name),
+        Value::Number(distance),
+        faces,
+        axles,
+    ] = inputs
+    else {
+        return unexpected();
+    };
+    let (faces, axles) = (facing(faces)?, number(axles, 0.0).max(0.0));
+    let paths = host.world.paths().clone();
+    let (path, on) = find(&paths, name)?;
+    let (home, home_path) = home(host, *id, (path, on), axles)?;
+    let room = host.world.room_on(*id, on, axles);
+    let at = room.map_or(*distance, |(low, high)| distance.clamp(low, high));
+    let stands = Follow {
+        path,
+        home,
+        home_path,
+        from: at,
+        to: at,
+        start: host.world.tick(),
+        enter: 0.0,
+        speed: 0.0,
+        gain: 0.0,
+        axles: axles as f32,
+        faces,
+    };
+    host.world.jump_with(*id, stands.into()).map_err(text)?;
+    Ok(vec![])
 }
 
 fn follow(host: &mut Host, inputs: &[Value]) -> Results {
@@ -181,16 +310,7 @@ fn follow(host: &mut Host, inputs: &[Value]) -> Results {
     else {
         return unexpected();
     };
-    let faces = match faces {
-        Value::Text(name) => {
-            Faces::named(name).ok_or("`faces` must be one of `nowhere`, `sides`, `everywhere`")?
-        }
-        _ => Faces::Everywhere,
-    };
-    let number = |value: &Value, default| match value {
-        Value::Number(number) => *number,
-        _ => default,
-    };
+    let faces = facing(faces)?;
     let (gain, axles) = (number(gain, GAIN), number(axles, 0.0).max(0.0));
     let delay = steps(&host.world, number(delay, 0.0))? as u32;
     let paths = host.world.paths().clone();
@@ -202,13 +322,13 @@ fn follow(host: &mut Host, inputs: &[Value]) -> Results {
     let from = host.world.distance_on(*id, path).map_err(text)?;
     let room = host.world.room_on(*id, on, axles);
     let limited = |distance: f64| room.map_or(distance, |(low, high)| distance.clamp(low, high));
-    let (from, to) = (limited(from), limited(number(distance, f64::INFINITY)));
-    let per_step = host.world.step_length().as_secs_f64();
-    let (home, home_path) = match body.motion.way() {
-        // On every path, they are turned as they were on their first one.
-        Way::Follow(old) if old.home_path != path => (old.home, old.home_path),
-        _ => (host.world.home_on(*id, on, axles).map_err(text)?, path),
+    let end = match *speed < 0.0 {
+        true => f64::NEG_INFINITY,
+        false => f64::INFINITY,
     };
+    let (from, to) = (limited(from), limited(number(distance, end)));
+    let per_step = host.world.step_length().as_secs_f64();
+    let (home, home_path) = home(host, *id, (path, on), axles)?;
     let fresh = Follow {
         path,
         home,
@@ -217,7 +337,7 @@ fn follow(host: &mut Host, inputs: &[Value]) -> Results {
         to,
         start: now.saturating_add(delay),
         enter: 0.0,
-        speed: (speed * per_step) as f32,
+        speed: (speed.abs() * per_step) as f32,
         gain: (gain * per_step * per_step) as f32,
         axles: axles as f32,
         faces,

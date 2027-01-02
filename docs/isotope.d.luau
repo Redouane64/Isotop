@@ -19,7 +19,7 @@ declare function act(action: string?): ()
 --- For: scripts
 declare function activate(entity: Entity, player: Player?): ()
 
---- Starts every entity that a property made with `links` names.
+--- Starts every entity that a property made with `links` names. It still works in the step in which the entity was removed or shattered.
 --- @param entity Which one
 --- @param property The name of the property
 --- For: scripts
@@ -57,6 +57,11 @@ declare function add_text(text: string, size: number?, color: vector?, font: str
 --- For: scripts
 declare function burst(place: vector, size: number, colors: { vector }?): ()
 
+--- Tells which player carries an entity, such as a crate that they picked up.
+--- @param entity Which one
+--- For: scripts
+declare function carrier(entity: Entity): Player?
+
 --- Ends this map after this step and starts another. What `keep` keeps goes along, and so does what the player holds if they play alone. Everything else on the new map is new. On a server it changes the map for everyone once it is loaded, which can take seconds. Until then this map goes on, but what `keep` keeps later is lost. If it fails, the game goes on and the server doesn't try this map again.
 --- @param map Its file, such as `maps/next.map`
 --- @param place The name of an entity on that map. The player appears where its property `place` says, or else on top of its shapes, and goes on looking and moving the same way. At a spawn unless given, and always on a server for several players
@@ -74,6 +79,13 @@ declare function choices(property: string, names: string, descriptions: { string
 --- @param entity Which one
 --- For: scripts
 declare function controller(entity: Entity): Player?
+
+--- Fades the view to a color, which then stays, as at the end of a game. View scripts and menus draw over it. `flash_screen` with the same color lets the view come back, and another `cover_screen` changes the color. Who joins later has not seen it.
+--- @param color Red, green and blue from 0 to 255, as in maps
+--- @param seconds How long it takes until nothing else is seen, up to 60
+--- @param player Who sees it. Everyone unless given
+--- For: scripts
+declare function cover_screen(color: vector, seconds: number, player: Player?): ()
 
 --- Adds an entity of any type to the world. It has no shapes, and runs from the next step on.
 --- @param type The name of the type
@@ -157,6 +169,11 @@ declare function find(name: string): Entity?
 --- For: scripts
 declare function find_all(name: string): { Entity }
 
+--- Finds every entity of a type, the oldest first. At most 1000.
+--- @param type The name of the type
+--- For: scripts
+declare function find_type(type: string): { Entity }
+
 --- Shows a light for a moment, which fades evenly and casts no shadows. 32 can be seen at once, and then the oldest ends.
 --- @param carrier A place in the world where it stays, or what it moves along with, as for `set_light`
 --- @param seconds Until it is dark again, up to 10
@@ -174,11 +191,11 @@ declare function flash_light(carrier: any, seconds: number, radius: number, colo
 --- For: scripts
 declare function flash_screen(color: vector, seconds: number, player: Player?): ()
 
---- Moves the shapes of an entity along a path, as a `train` goes. They speed up, and slow down in time. From anywhere else they get to the nearest place on the path at once, so the map should put them on it, looking where it leads. The middle of their lowest side follows the path. Call it again for another distance or speed on the way: nothing jerks, unless they have to turn back. With another path, they go on along that just as smoothly if `path_shared` tells a distance, and otherwise get there at once and start anew. They stop if something is in the way.
+--- Moves the shapes of an entity along a path, as a `train` goes. They speed up, and slow down in time. From anywhere else they get to the nearest place on the path at once, so the map should put them on it, looking where it leads. The middle of their lowest side follows the path. Call it again for another distance or speed on the way: nothing jerks, unless they have to turn back. With another path, they go on along that just as smoothly if `path_shared` tells a distance, and otherwise get there at once and start anew. They stop if something is in the way. Without a distance they go to the end of the path, or to its start with a negative speed. On a closed path they then go round and round, until another call says where to stop.
 --- @param entity One with shapes
 --- @param path The name of a path of the map
---- @param speed The fastest they get, in metres per second
---- @param distance Where they stop, in metres from the start of the path, as `path_distance` tells it. Unless given, the end of the path, or never on a closed one
+--- @param speed The fastest they get, in metres per second. Without a distance, a negative one leads back to the start of the path
+--- @param distance Where they stop, in metres from the start of the path, as `path_distance` tells it. Unless given, the end of the path that the speed leads to, or never on a closed one
 --- @param gain How much faster or slower they get, in metres per second each second. 1 unless given
 --- @param delay Seconds until they start, if they stand still. With 0.25, distant players see even the start smoothly
 --- @param faces How they turn with the path: `nowhere`, `sides`, or `everywhere`, which is also uphill and downhill and what they do unless given
@@ -298,7 +315,7 @@ declare function log(text: string): ()
 
 --- Says what a property stands for, so that people can choose it in a better way than by writing it.
 --- @param property The name of one that `property` has added
---- @param meaning For a text: `material`, `sound`, `music`, `model`, or `path` for a path of the map. For a vector: `color` with red, green and blue from 0 to 255, `place` for one in the map, or `way` for one from the entity to somewhere else. For a number: `facing`, a direction in degrees
+--- @param meaning For a text: `material`, `sound`, `music`, `model`, `path` for a path of the map, or `action` for an action of the game's own, by its name in the controls. For a vector: `color` with red, green and blue from 0 to 255, `place` for one in the map, or `way` for one from the entity to somewhere else. For a number: `facing`, a direction in degrees
 --- For: scripts
 declare function means(property: string, meaning: string): ()
 
@@ -349,6 +366,11 @@ declare function own_speed(): vector
 --- For: view-scripts
 declare function own_state(name: string): number?
 
+--- Tells whether a path of the map is closed: its end leads on to its start, so what follows it can go round and round.
+--- @param path The name of a path of the map
+--- For: scripts
+declare function path_closed(path: string): boolean
+
 --- Tells how far along a path the shapes of an entity are. Each round counts while they follow a closed one. If they don't follow it, this is the nearest distance to them.
 --- @param entity One with shapes
 --- @param path The name of a path of the map
@@ -378,6 +400,11 @@ declare function path_place(path: string, distance: number): (vector, vector)
 --- For: scripts
 declare function path_shared(entity: Entity, path: string): number?
 
+--- Tells how fast the shapes of an entity go along the path that they follow now, also while they speed up or brake.
+--- @param entity One with shapes
+--- For: scripts
+declare function path_speed(entity: Entity): number
+
 --- Tells where an entity with shapes is in the world.
 --- @param entity Which one
 --- For: scripts
@@ -404,6 +431,11 @@ declare function play_sound(sound: string, at: any, distance: number?): ()
 --- @param action One of the actions in the text file beside the model of the players. Nothing ends the last one
 --- For: scripts
 declare function player_animate(player: Player, action: string?): ()
+
+--- Tells which entity a player carries. What they hold as an item, from `player_hold`, does not count.
+--- @param player Which one
+--- For: scripts
+declare function player_carries(player: Player): Entity?
 
 --- Reads what a script on the server puts beside the name of a player with `set_column`, such as points.
 --- @param number As in `players`
@@ -465,6 +497,11 @@ declare function player_holds(player: Player): string?
 --- @param at Only the part of the body nearest to this place gets the push, like a blow. All parts unless given
 --- For: scripts
 declare function player_leave_body(player: Player, seconds: number, push: vector?, at: vector?): boolean
+
+--- Takes what a player carries out of their hands, without throwing it. It is then where they held it, and goes on from there as its type decides: a `pushable` falls. They can pick it up again at once, so when they may is up to the game.
+--- @param player Which one
+--- For: scripts
+declare function player_let_go(player: Player): Entity?
 
 --- Tells where a player looks.
 --- @param player Which one
@@ -539,6 +576,15 @@ declare function property(property: string, default: any, description: string): 
 --- For: scripts
 declare function push(player: Player, speed: vector): ()
 
+--- Puts the shapes of an entity on a path at once, this far from its start, where they stand still. All that follow them come along, as far behind as before. Nobody is carried there or pushed: whoever rides stays where they are, and shapes wait to appear where a player is inside them. `arrived` is not called.
+--- @param entity One with shapes
+--- @param path The name of a path of the map
+--- @param distance In metres from the start of the path, as `path_distance` tells it. On an open path, the nearest one where all of them have room
+--- @param faces As for `follow_path`
+--- @param axles As for `follow_path`
+--- For: scripts
+declare function put_on_path(entity: Entity, path: string, distance: number, faces: string?, axles: number?): ()
+
 --- Picks a random number.
 --- @param low The smallest it can be
 --- @param high It stays below this
@@ -595,7 +641,7 @@ declare function send_text(text: string, from: Player?, to: any, channel: string
 --- For: scripts
 declare function server_rule(name: string): any
 
---- Changes a property of any entity. It keeps its kind. Only the script of a type can change its state.
+--- Changes a property of any entity. It keeps its kind. Only the script of a type can change what it added with `state`. For the state of another type, `tell` a message that its script hears with `told`, or make it a `property` there.
 --- @param entity Which one
 --- @param property The name of the property
 --- @param value Nothing for no entity
@@ -668,7 +714,7 @@ declare function share(property: string): ()
 --- For: view-scripts
 declare function shared_value(entity: string, property: string): any
 
---- Like `remove`, but players see and hear its shapes break into pieces. What comes back later is only hidden, until `show`.
+--- Like `remove`, but players see and hear its shapes break into pieces. What comes back later is only hidden, until `show`. Otherwise the entity is gone at once, so read its properties first; `activate_links` still works in the same step.
 --- @param entity Which one
 --- @param comes_back Hides its shapes as `hide` does, and keeps the entity. No unless given
 --- For: scripts
@@ -703,6 +749,11 @@ declare function show_text(place: string, text: string?, player: Player?): ()
 --- For: view-scripts
 declare function shown_text(place: string): string?
 
+--- Tells how large the shapes of an entity are, so that a script need not know the map.
+--- @param entity Which one
+--- For: scripts
+declare function size(entity: Entity): (vector, vector)
+
 --- Starts a block of texts below each other, which `add_text` adds. The engine breaks their lines between words and stacks them, so a script needs no sizes. A block at the top of the screen grows down, and one at the bottom grows up, so that the newest text is always the lowest. It lies over what was drawn before, and under what is drawn later.
 --- @param place `top left`, `top`, `top right`, `middle`, `bottom left`, `bottom` or `bottom right`
 --- @param width Of the block with its boxes, from 1
@@ -710,8 +761,9 @@ declare function shown_text(place: string): string?
 --- @param down How far to move it down. 0 unless given
 --- @param gap Between two texts. 4 unless given
 --- @param height What it can have at most. The oldest texts that don't fit are left out. As high as the screen unless given
+--- @param align Where the lines lie in the width: `start`, which is the left side except for languages that are read from the right, `middle` or `end`. `start` unless given
 --- For: view-scripts
-declare function start_block(place: string, width: number, right: number?, down: number?, gap: number?, height: number?): ()
+declare function start_block(place: string, width: number, right: number?, down: number?, gap: number?, height: number?, align: string?): ()
 
 --- Adds a property that maps can't set. Everything that an entity has to remember belongs in one, because variables of the script are lost when it starts again.
 --- @param property Its name
@@ -822,6 +874,11 @@ declare function turn_to(entity: Entity, degrees: number, speed: number?, delay:
 --- @param axis The direction of the line that they turn around. Upright unless given
 --- For: scripts
 declare function turned(entity: Entity, axis: vector?): number
+
+--- Tells the type of an entity.
+--- @param entity Which one
+--- For: scripts
+declare function type_of(entity: Entity): string
 
 --- Says what the numbers of a property count, and by how much they usually change.
 --- @param property The name of one that `property` has added

@@ -440,6 +440,10 @@ const NOT_READERS: &[(&str, &str)] = &[
         "leaves the map to its format and to physics_api::check_spawns",
     ),
     (
+        "content::materials::has_picture",
+        "only asks whether a file exists, and reads none of it",
+    ),
+    (
         "content::models::place_models",
         "leaves the files to the importer and to content::outline::ModelOutline::decode",
     ),
@@ -451,6 +455,10 @@ const NOT_READERS: &[(&str, &str)] = &[
     (
         "isotope_editor::edited::compare",
         "leaves the map to game_server::create_entities, and textures to their importers",
+    ),
+    (
+        "isotope_editor::events::Watcher::change_map",
+        "takes a map that was checked, and only looks for its entities",
     ),
     (
         "isotope_editor::events::Watcher::new",
@@ -481,11 +489,24 @@ const NOT_READERS: &[(&str, &str)] = &[
         "isotope_editor::files::read_file",
         "copies lines as they are",
     ),
-    (
-        "isotope_editor::files::write_file",
-        "leaves the text to the reader that the game has for it",
-    ),
     ("project::history::Kept::read", "copies files as they are"),
+    (
+        "project::history::Workspace::write_all",
+        "copies files as they are",
+    ),
+    ("project::copies::Found::add", "copies files as they are"),
+    (
+        "project::copies::Workspace::copy_project",
+        "copies files as they are, and leaves an isotope.toml of at most 64 KiB to toml_edit",
+    ),
+    (
+        "isotope_editor::files::refuse_present",
+        "only asks whether there is a file",
+    ),
+    (
+        "isotope_editor::import::is_imported",
+        "leaves the file to model_gltf::mark",
+    ),
     (
         "project::history::Workspace::replace",
         "copies files as they are",

@@ -154,6 +154,7 @@ end"#,
         works: |after| {
             let block = after.block();
             (block.width, block.max_height, block.gap) == (260.0, Some(120.0), 6.0)
+                && block.align == ui::Align::Start
                 && after.shapes[0].offset.to_array() == [0.0, 40.0]
                 && block.texts.len() == 2
         },

@@ -129,6 +129,14 @@ end"#,
         |after| after.offset("sample").x > 0.5,
     ),
     example(
+        "path_closed",
+        r#"function activated(self)
+	-- Only on a closed one, `follow_path` can go on for ever.
+	log(`the rails are closed: {path_closed("rails")}`)
+end"#,
+        |after| after.says("the rails are closed: false"),
+    ),
+    example(
         "path_distance",
         r#"function used(self)
 	-- Two metres further, wherever it is.
@@ -174,6 +182,26 @@ function timer(self)
 	end
 end"#,
         |after| after.offset("sample").x > 0.5 && after.offset("sample").y == 0.0,
+    ),
+    example(
+        "path_speed",
+        r#"function used(self)
+	follow_path(self, "rails", 2, nil, 4)
+	set_timer(self, 0.75)
+end
+
+function timer(self)
+	log(`it goes at {math.round(path_speed(self))} metres per second`)
+end"#,
+        |after| after.says("it goes at 2 metres per second"),
+    ),
+    example(
+        "put_on_path",
+        r#"function used(self)
+	-- Two metres along the rails at once, for example to begin a round anew.
+	put_on_path(self, "rails", 2)
+end"#,
+        |after| after.offset("sample").distance(Vec3::X * 2.0) < 0.01,
     ),
     example(
         "range",
@@ -336,6 +364,66 @@ end"#,
 	end
 end"#,
         |after| after.offset("gate").z > 1.0,
+    ),
+    example(
+        "find_type",
+        r#"function activated(self)
+	for _, door in find_type("door") do
+		activate(door)
+	end
+end"#,
+        |after| after.offset("gate").z > 1.0,
+    ),
+    example(
+        "type_of",
+        r#"function activated(self)
+	log(`this is a {type_of(self)} near a {type_of(find("gate"))}`)
+end"#,
+        |after| after.says("this is a sample near a door"),
+    ),
+    example(
+        "size",
+        r#"function used(self)
+	-- Up by its own height, however high the map makes it.
+	local box = size(self)
+	move_to(self, vector.create(0, 0, box.z), 4)
+end"#,
+        |after| after.offset("sample") == Vec3::Z * 2.0,
+    ),
+    example(
+        "carrier",
+        r#"function used(self)
+	local player = carrier(self)
+	if player then
+		log(`{player_name(player)} carries this`)
+	end
+end"#,
+        |after| after.says("Anna carries this"),
+    ),
+    example(
+        "player_carries",
+        r#"function used(self)
+	local player = user(self)
+	if player and player_carries(player) == self then
+		log("they have it in their hands")
+	end
+end"#,
+        |after| after.says("they have it in their hands"),
+    ),
+    example(
+        "player_let_go",
+        r#"function activated(self)
+	-- Nobody takes anything along from here.
+	for _, player in players() do
+		if player_let_go(player) then
+			log(`{player_name(player)} let go`)
+		end
+	end
+end"#,
+        |after| {
+            let sample = after.world.body(after.find("sample")).unwrap();
+            after.says("Anna let go") && sample.carried_by.is_none()
+        },
     ),
     example(
         "find_all",
@@ -1041,6 +1129,14 @@ end"#,
         },
     ),
     example(
+        "cover_screen",
+        r#"function used(self)
+	-- The end: everyone's view turns black within 3 seconds and stays so.
+	cover_screen(vector.zero, 3)
+end"#,
+        |after| after.effects == [(EffectKind::Cover([0; 3]), false)],
+    ),
+    example(
         "burst",
         r#"function used(self)
 	-- Fireworks: one as usual, and a green one above.
@@ -1327,6 +1423,9 @@ fn run(example: &Example) -> After {
     });
     let sample = world.find("sample").next();
     if let Some(sample) = sample {
+        if ["carrier", "player_carries", "player_let_go"].contains(&example.function) {
+            world.body_mut(sample).unwrap().carried_by = Some(PLAYER);
+        }
         world.activate(sample).unwrap();
         world.press(sample, PLAYER).unwrap();
     }

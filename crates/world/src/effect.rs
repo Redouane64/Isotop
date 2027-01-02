@@ -19,6 +19,9 @@ pub struct Effect {
 pub enum EffectKind {
     /// Fills the view with this red, green and blue, and fades out.
     Flash([u8; 3]),
+    /// Fades the view to this red, green and blue, which then stays until another one or
+    /// a flash follows.
+    Cover([u8; 3]),
     /// Shakes the view, less and less, and less for players further away.
     Shake {
         place: Vec3,
@@ -42,6 +45,10 @@ impl Effect {
     /// All values can come from a stranger, also those of the others.
     pub fn flash(color: [u8; 3], seconds: f32) -> Result<Self, String> {
         Self::new(EffectKind::Flash(color), seconds)
+    }
+
+    pub fn cover(color: [u8; 3], seconds: f32) -> Result<Self, String> {
+        Self::new(EffectKind::Cover(color), seconds)
     }
 
     pub fn shake(place: Vec3, strength: f32, seconds: f32, range: f32) -> Result<Self, String> {
@@ -129,6 +136,7 @@ mod tests {
     fn times_and_sizes_have_limits() {
         for seconds in [0.0, -1.0, 61.0, f32::NAN, f32::INFINITY] {
             assert!(Effect::flash([255; 3], seconds).is_err());
+            assert!(Effect::cover([255; 3], seconds).is_err());
         }
         let shake = |x, strength, range| Effect::shake(Vec3::X * x, strength, 1.0, range);
         assert!(shake(1.0, 10.0, 1000.0).is_ok());

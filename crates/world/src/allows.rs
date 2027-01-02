@@ -58,10 +58,13 @@ pub enum Meaning {
     Model,
     /// A text that names a path of the map. Loading a map reports others.
     Path,
+    /// A text that names an action of the game's own, as its controls call it. It can be
+    /// empty for none.
+    Action,
 }
 
 impl Meaning {
-    pub const ALL: [Self; 9] = [
+    pub const ALL: [Self; 10] = [
         Self::Material,
         Self::Sound,
         Self::Music,
@@ -71,6 +74,7 @@ impl Meaning {
         Self::Facing,
         Self::Model,
         Self::Path,
+        Self::Action,
     ];
 
     /// What scripts and commands call it.
@@ -85,14 +89,18 @@ impl Meaning {
             Self::Facing => "facing",
             Self::Model => "model",
             Self::Path => "path",
+            Self::Action => "action",
         }
     }
 
     fn fits(self, value: &Value) -> bool {
         match self {
-            Self::Material | Self::Sound | Self::Music | Self::Model | Self::Path => {
-                matches!(value, Value::Text(_))
-            }
+            Self::Material
+            | Self::Sound
+            | Self::Music
+            | Self::Model
+            | Self::Path
+            | Self::Action => matches!(value, Value::Text(_)),
             Self::Color | Self::Place | Self::Way => matches!(value, Value::Vector(_)),
             Self::Facing => matches!(value, Value::Number(_)),
         }
@@ -131,7 +139,7 @@ impl Allows {
         if self.meaning.is_some_and(|meaning| !meaning.fits(default)) {
             return Some(
                 "its meaning needs another kind of value: `material`, `sound`, `music`, \
-                 `model` and `path` a text, `color`, `place` and `way` a vector, and `facing` a number",
+                 `model`, `path` and `action` a text, `color`, `place` and `way` a vector, and `facing` a number",
             );
         }
         if self.type_name.is_some() && !matches!(default, Value::Entity(_)) {

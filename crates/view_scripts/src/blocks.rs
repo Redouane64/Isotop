@@ -11,6 +11,7 @@ use crate::functions::{
 use crate::{Form, Shape};
 use project::ShortName;
 use script_api::{Kind, Parameter, Value};
+use ui::Align;
 
 const USUAL_GAP: f32 = 4.0;
 const USUAL_PADDING: f32 = 6.0;
@@ -24,6 +25,8 @@ pub struct TextBlock {
     pub max_height: Option<f32>,
     /// Between two texts.
     pub gap: f32,
+    /// Where the lines of the texts lie in the width.
+    pub align: Align,
     /// Behind all of them.
     pub back: Option<Back>,
     pub texts: Vec<BlockText>,
@@ -100,13 +103,29 @@ pub(crate) fn define(list: &mut List) {
                  high as the screen unless given",
             )
             .optional(),
+            input(
+                "align",
+                Kind::Text,
+                "Where the lines lie in the width: `start`, which is the left side except for \
+                 languages that are read from the right, `middle` or `end`. `start` unless given",
+            )
+            .optional(),
         ],
         vec![],
         |host, inputs, _| {
-            let [place, width, right, down, gap, height] = inputs else {
+            let [place, width, right, down, gap, height, align] = inputs else {
                 return unexpected();
             };
             let block = TextBlock {
+                align: match align {
+                    Value::Text(align) => match &**align {
+                        "start" => Align::Start,
+                        "middle" => Align::Center,
+                        "end" => Align::End,
+                        _ => return Err("`align` must be `start`, `middle` or `end`".into()),
+                    },
+                    _ => Align::Start,
+                },
                 width: number("width", width, 1.0, 1.0..=MAX_LENGTH)?,
                 max_height: match height {
                     Value::Nothing => None,

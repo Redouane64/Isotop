@@ -206,6 +206,7 @@ fn prepare(
         entity_types,
         view_scripts,
         mistakes,
+        scripted,
         ..
     } = loaded;
     let map = Arc::new(map);
@@ -220,7 +221,7 @@ fn prepare(
             package: package.map(String::from),
         }
     });
-    let known = Known::new(entity_types, &map);
+    let known = Known::new(entity_types, &map, &scripted);
     let rides = known.rides().to_vec();
     let _ = news.send(News::Map {
         changed: changed(&map, new),

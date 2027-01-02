@@ -140,7 +140,7 @@ fn copy_file(context: &mut Context, input: FromTo) -> Result<Copied, Error> {
     Ok(Copied {
         file: format!("{folder}/{to}"),
         revision: revision(&text),
-        warnings: warnings(folder, to, &before, after),
+        warnings: warnings(folder, &[to], &before, after),
     })
 }
 
@@ -185,7 +185,7 @@ fn rename_file(context: &mut Context, input: FromTo) -> Result<Renamed, Error> {
         keeps_history,
         changed: changed.collect(),
         mentions,
-        warnings: warnings(folder, to, &before, after),
+        warnings: warnings(folder, &[to], &before, after),
     })
 }
 

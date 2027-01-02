@@ -51,6 +51,7 @@ mod allows;
 mod asks;
 mod body;
 mod burst;
+mod carrying;
 mod control;
 mod effect;
 mod error;
