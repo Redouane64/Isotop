@@ -13,7 +13,7 @@ use world::{
 };
 
 /// How far away a sound is heard unless the script says so, as for doors.
-const SOUND_RANGE: f64 = 22.0;
+pub const SOUND_RANGE: f64 = 22.0;
 /// How far from the middle of the map a line can go, on each axis. What was
 /// removed is further away.
 const MAX_LINE: f32 = map_api::MAX_COORDINATE;

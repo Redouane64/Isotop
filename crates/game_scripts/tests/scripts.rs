@@ -15,8 +15,8 @@ use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 use std::time::Duration;
 use world::{
-    Carrier, Detail, Light, MapEntity, Message, Owner, Player, PlayerId, Sight, Sighted, Vec3,
-    World,
+    Carrier, Detail, Light, MapEntity, Message, OngoingSound, Owner, Player, PlayerId, Sight,
+    Sighted, Vec3, World,
 };
 
 /// For tests of something else than time.
@@ -1347,6 +1347,46 @@ fn a_script_gives_lights_to_what_flies_and_moves() {
     let flights = world.lights();
     let flights = flights.filter(|shining| matches!(shining.carrier, Carrier::Flight(_)));
     assert_eq!(flights.count(), 2);
+}
+
+#[test]
+fn wrong_sounds_that_go_on_are_mistakes() {
+    for (code, why) in [
+        ("set_sound('hall', 'hum')", "player, entity or the number"),
+        ("set_sound(self, 'hum')", "no shapes"),
+        ("set_sound(7, 'hum')", "is gone"),
+        ("set_sound(1, '../hum')", "small letters"),
+        ("set_sound(1, 'hum', 1001)", "to 1000 metres"),
+        ("set_sound(1, 'hum', 5, 1.5)", "volume is from 0 to 1"),
+        ("set_sound(1, 'hum', 5, 1, 61)", "to 60 seconds"),
+        ("take_sound('hall')", "player, entity or the number"),
+    ] {
+        let mistake = mistake(code);
+        assert!(mistake.contains(why), "{code}: {mistake}");
+    }
+    assert_eq!(mistake("take_sound(self) take_sound(7)"), "");
+}
+
+#[test]
+fn a_script_gives_sounds_to_what_flies_and_to_players() {
+    let code = "if time() == 0 then
+            set_sound(launch('ball', vector.one * 5, vector.create(0, 0, 9)), 'whistle')
+            set_sound(players()[1], 'hum', 5)
+        end";
+    let mut world = world(&[("test.luau", &at_every_tick(code))]);
+    world.create("test").unwrap();
+    let someone = player(1, [0.0; 3]);
+    world.set_players(vec![someone]);
+    world.step();
+    assert!(world.happened().failed.is_empty());
+    let own = world.ongoing_of(Owner::Player(someone.id)).unwrap();
+    assert_eq!(own.carrier, Carrier::Player(someone.id));
+    assert_eq!(own.sound, OngoingSound::new("hum", 5.0, 1.0, 0.5).unwrap());
+    let mut others = world.ongoing().filter(|sounding| *sounding != own);
+    let other = others.next().unwrap();
+    assert!(matches!(other.carrier, Carrier::Flight(_)));
+    let whistle = OngoingSound::new("whistle", 22.0, 1.0, 0.5).unwrap();
+    assert_eq!(other.sound, whistle);
 }
 
 /// The example in `docs/scripts.md`.

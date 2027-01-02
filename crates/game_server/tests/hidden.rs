@@ -5,7 +5,8 @@
 
 use game_server::{Config, Server};
 use game_shared::protocol::{
-    Course, Given, MAX_CARRIED, MAX_PLAYERS, Moment, Snapshot, ToClient, ToServer, YOU,
+    Course, Given, Holder, MAX_CARRIED, MAX_PLAYERS, Moment, SeenOngoing, Snapshot, ToClient,
+    ToServer, YOU,
 };
 use glam::Vec3;
 use map_api::Map;
@@ -15,7 +16,7 @@ use net_memory::{Endpoint, Network};
 use physics_api::{Command, Motion, Physics, PlayerState};
 use std::net::SocketAddr;
 use std::time::Duration;
-use world::{EntityType, EntityTypes, Item};
+use world::{Carrier, EntityType, EntityTypes, Item, OngoingSound, Owner, SoundArea};
 
 const TICK: Duration = Duration::from_nanos(1_000_000_000 / 60);
 
@@ -58,6 +59,9 @@ struct Client {
     snapshot: Option<Snapshot>,
     /// Who holds something, as the client was told last.
     holders: Vec<u8>,
+    /// The sounds that go on, and the numbers of the areas with one, as told last.
+    sounds: Vec<SeenOngoing>,
+    areas: Vec<u32>,
 }
 
 impl Client {
@@ -101,6 +105,18 @@ impl Game {
             Ok(())
         });
         entity_types.register(giver).unwrap();
+        // Everyone hums, in an area with an echo.
+        let hummer = EntityType::new("hummer", "").logic(|world, id| {
+            let players: Vec<_> = world.players().iter().map(|player| player.id).collect();
+            for player in players {
+                let hum = OngoingSound::new("hum", 50.0, 1.0, 0.0).unwrap();
+                world.set_ongoing(Owner::Player(player), Carrier::Player(player), hum)?;
+            }
+            let corners = [Vec3::ZERO, Vec3::splat(9.0)];
+            let echo = SoundArea::new(corners, None, 1.0, 0.5, 1.0).unwrap();
+            world.set_sound_area(id, Some(echo))
+        });
+        entity_types.register(hummer).unwrap();
         let config = Config {
             map,
             map_name: "test".into(),
@@ -150,6 +166,8 @@ impl Game {
                             command: STAND,
                             snapshot: None,
                             holders: Vec::new(),
+                            sounds: Vec::new(),
+                            areas: Vec::new(),
                         });
                         return;
                     }
@@ -187,6 +205,10 @@ impl Game {
                         ToClient::Items { items, .. } => {
                             let others = items.iter().map(|(id, _)| *id);
                             client.holders = others.filter(|id| *id != YOU).collect();
+                        }
+                        ToClient::Ongoing { sounds, .. } => client.sounds = sounds,
+                        ToClient::SoundAreas { areas, .. } => {
+                            client.areas = areas.iter().map(|(number, _)| *number).collect();
                         }
                         _ => {}
                     }
@@ -401,4 +423,26 @@ fn nothing_that_is_carried_in_sight_disappears() {
         .find(|(mover, _)| *mover == left_out);
     let (_, motion) = motion.expect("nobody was told where it is");
     assert_ne!(*motion, Course::Own(Motion::gone()));
+}
+
+#[test]
+fn someone_behind_walls_is_still_heard_and_late_players_hear_all() {
+    let map = map(&["entity hummer\n", FIRST_ROOM, LAST_ROOM]);
+    let mut game = Game::new(&map, 1);
+    game.server.hide_unseen(visibility(&map, ""), 0.0);
+    game.step(120);
+    game.join();
+    game.step(60);
+    assert!(!game.clients[0].knows(1) && !game.clients[1].knows(0));
+    for (own, other) in [(0, 1), (1, 0)] {
+        let sounds = game.clients[own].sounds.iter();
+        let mut holders: Vec<_> = sounds.map(|sound| sound.holder).collect();
+        let you = holders
+            .iter()
+            .position(|holder| *holder == Holder::Player(YOU));
+        holders.remove(you.expect("nobody hears themselves"));
+        let eye = PlayerState::at(game.clients[other].position()).eye();
+        assert_eq!(holders, [Holder::Place(eye.round())]);
+        assert_eq!(game.clients[own].areas.len(), 1);
+    }
 }

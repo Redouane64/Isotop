@@ -224,6 +224,26 @@ It remembers:
 | `ground` | the name of an entity | none | What it lies on, unless that belongs to the map itself |
 | `above` | 3 numbers | `0 0 0` | Where its middle would be if its ground were where the map puts that |
 
+## random_sound
+
+Plays a sound again and again after pauses of random length, each time at a random place in an area. Activating it turns it on or off. It needs no shapes. Others can activate it.
+
+| Setting | Value | Default | Description |
+| --- | --- | --- | --- |
+| `min` | a place: 3 numbers, in metres | `0 0 0` | The lowest corner of the area |
+| `max` | a place: 3 numbers, in metres | `0 0 0` | The highest corner of the area |
+| `sound` | the name of a sound | none | The file in the folder `sounds`, without its ending. Of several names with spaces between them, one is chosen each time |
+| `distance` | a number from 0.1 to 1000, in metres | `22` | How far away it becomes silent |
+| `least` | a number from 0.1 to 3600, in seconds | `5` | The shortest pause |
+| `most` | a number from 0.1 to 3600, in seconds | `15` | The longest pause |
+| `on` | `true` or `false` | `true` | Whether it plays |
+
+It remembers:
+
+| Name | Value | At first | Description |
+| --- | --- | --- | --- |
+| `due` | a number | `-1` | The step at which it plays next |
+
 ## relay
 
 Activates others some time after something activates it. It needs no shapes. Others can activate it.
@@ -261,6 +281,34 @@ It remembers:
 | `turned` | a number | `0` | How far it is turned |
 | `begun` | `true` or `false` | `false` | Its logic has run before |
 | `turning` | `true` or `false` | `false` | It turns, or will soon |
+
+## sound_area
+
+What players hear as long as they are in an area: a sound all around them that goes on, an echo, or both. Activating it turns it off or on. It needs no shapes. Others can activate it.
+
+| Setting | Value | Default | Description |
+| --- | --- | --- | --- |
+| `min` | a place: 3 numbers, in metres | `0 0 0` | The lowest corner of the area |
+| `max` | a place: 3 numbers, in metres | `0 0 0` | The highest corner of the area |
+| `sound` | the name of a sound | none | The file in the folder `sounds`, without its ending. Empty for none |
+| `volume` | a number from 0 to 1 | `1` | From 0 for silent to 1 for as loud as the file |
+| `echo` | a number from 0 to 1 | `0` | How much everything else that is heard in it echoes: 0 for not at all, 1 for a huge hall |
+| `fade` | a number from 0 to 60, in seconds | `1` | How long it takes to come, to go and to change |
+| `on` | `true` or `false` | `true` | Whether it counts |
+
+## sound_source
+
+A sound that goes on without a pause, in its place or moving along with something. Activating it turns it on or off. It needs no shapes. Others can activate it.
+
+| Setting | Value | Default | Description |
+| --- | --- | --- | --- |
+| `origin` | a place: 3 numbers, in metres | `0 0 0` | Where it is heard, without a carrier |
+| `carrier` | the name of an entity | none | What takes it along, such as a lift or a wagon. It needs shapes, and the sound comes from their middle |
+| `sound` | the name of a sound | none | The file in the folder `sounds`, without its ending |
+| `distance` | a number from 0.1 to 1000, in metres | `22` | How far away it becomes silent |
+| `volume` | a number from 0 to 1 | `1` | From 0 for silent to 1 for as loud as the file |
+| `fade` | a number from 0 to 60, in seconds | `0.5` | How long it takes to come, to go and to change |
+| `on` | `true` or `false` | `true` | Whether it is heard |
 
 ## stop
 

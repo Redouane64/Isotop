@@ -18,6 +18,7 @@ mod lights;
 mod paths;
 mod saving;
 mod scripted;
+mod sounds;
 mod surroundings;
 mod talk;
 mod turns;

@@ -2,8 +2,8 @@
 // Copyright (c) 2026 Redhouane Sobaihi
 
 //! The parts of a map that move and react: doors, lifts, trains, levers, wheels,
-//! buttons, trigger areas, relays, lamps, wind and currents, lights that move, teleporters and things that
-//! break.
+//! buttons, trigger areas, relays, lamps, wind and currents, lights that move, sounds, areas
+//! with a sound or an echo, teleporters and things that break.
 //! `docs/maps.md` describes them.
 //!
 //! They start each other with [`World::activate_linked`]. Whatever is activated
@@ -19,6 +19,7 @@ mod lamp;
 mod music;
 mod rotor;
 mod slide;
+mod sounds;
 mod starter;
 mod teleporter;
 mod train;
@@ -62,6 +63,9 @@ impl Module for MechanismsModule {
             lamp::lamp(),
             flow::flow(),
             carried_light::carried_light(),
+            sounds::sound_source(),
+            sounds::random_sound(),
+            sounds::sound_area(),
         ] {
             types.register(entity_type)?;
         }

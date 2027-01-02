@@ -25,6 +25,7 @@ mod moderation;
 mod movers;
 mod mutes;
 mod next_map;
+mod ongoing;
 mod orders;
 mod outbox;
 mod passwords;
@@ -107,7 +108,8 @@ use talk::{Gone, Talk};
 use told::Told;
 use world::{
     Actions, Ask, Body, EntityId, EntityType, EntityTypes, Item, MAX_PUSH, MapEntity, MapWarnings,
-    PlayerId, PlayerName, ScreenPlace, ScreenText, SharedPhysics, Strength, Track, World,
+    PlayerId, PlayerName, ScreenPlace, ScreenText, SharedPhysics, SoundArea, Strength, Track,
+    World,
 };
 
 pub use downloads::Download;
@@ -309,6 +311,8 @@ struct Player {
     lamps: ToldLamps,
     strengths: Told<Vec<Strength>>,
     lights: Told<Vec<SeenLight>>,
+    ongoing: Told<Vec<SeenOngoing>>,
+    sound_areas: Told<Vec<(u32, SoundArea)>>,
     bodies: ToldBodies,
     outbox: Outbox,
     /// Of what the player holds, if that has a script.
@@ -1173,6 +1177,8 @@ impl Server {
             lamps: ToldLamps::new(&self.lamps),
             strengths: Told::knowing(vec![Strength::default(); self.flows.0.len()]),
             lights: Told::default(),
+            ongoing: Told::default(),
+            sound_areas: Told::default(),
             bodies: ToldBodies::default(),
             outbox: Outbox::new(self.now),
             item,
@@ -1837,6 +1843,7 @@ impl Server {
         let shines = self.lamps.shines(&self.world);
         let strengths = self.flows.strengths(&self.world);
         let lights = self.lights.now(&self.world, &self.movers, &ids, &eyes);
+        let ongoing = ongoing::now(&self.world, &self.movers, &ids, &eyes);
         for (id, player) in self.players.iter_mut().enumerate().skip(first) {
             let Some(player) = player else { continue };
             let index = id;
@@ -1957,6 +1964,22 @@ impl Server {
                     lights,
                 });
             }
+            let sounds = ongoing::heard_by(&ongoing, index as u8, eye, sees);
+            if let Some(sounds) = player.ongoing.news(self.tick, sounds) {
+                outbox.add(ToClient::Ongoing {
+                    session,
+                    tick: self.tick,
+                    sounds,
+                });
+            }
+            let areas = ongoing::areas_near(&self.world, eye);
+            if let Some(areas) = player.sound_areas.news(self.tick, areas) {
+                outbox.add(ToClient::SoundAreas {
+                    session,
+                    tick: self.tick,
+                    areas,
+                });
+            }
             let own = |id: u8| if usize::from(id) == index { YOU } else { id };
             let held = held
                 .iter()
@@ -2013,6 +2036,8 @@ impl Server {
                     ToClient::Lamps { first, .. } => player.lamps.sent(*first),
                     ToClient::Strengths { .. } => player.strengths.sent(),
                     ToClient::Lights { .. } => player.lights.sent(),
+                    ToClient::Ongoing { .. } => player.ongoing.sent(),
+                    ToClient::SoundAreas { .. } => player.sound_areas.sent(),
                     ToClient::Bodies { bodies, .. } => player.bodies.sent(self.tick, bodies),
                     _ => {}
                 }

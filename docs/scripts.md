@@ -338,6 +338,8 @@ Put one into the map, without shapes: `entity player_lights`. Everyone sees the 
 - **They cast no shadows and cost frame rate**, as [all lights that move](maps.md#lights-that-move). For one on a lift or a train, the map can have a `moving_light`, without any script.
 - **A saved game** keeps those of players and entities, but not those of what flies. The script above forgets who has it on, because variables aren't saved: where that matters, keep it in a `state`.
 
+[`set_sound`](script-functions.md#set_sound) works in the same way for a sound that goes on, such as the engine of something that moves, and [`take_sound`](script-functions.md#take_sound) ends it. Players also hear those of someone behind a wall. One that stays in its place needs no script: see [Sounds](maps.md#sounds).
+
 ## Game modes
 
 A game mode is a script like any other: its entity sits in a map and keeps the rules. [examples/game-modes](../examples/game-modes) has two, each with a map:
