@@ -110,6 +110,8 @@ struct Step {
     #[schemars(length(min = 1, max = 100))]
     points: Option<Vec<PointChange>>,
     /// Only for paths: adds a ready set of lines that follow them, such as rails with sleepers.
+    /// Where a path is the same as another one that has the same lines already, as at a
+    /// switch, it gets none, so nothing lies there twice.
     lay: Option<Lay>,
     /// Puts trains and their shapes on a path, turned along it, and stops at the nearest place
     /// on it. For shapes that are no entity yet, use make_entity before.
@@ -182,6 +184,11 @@ struct Lay {
     /// planks, a road concrete and tiles, and a tunnel concrete and bricks.
     #[serde(default)]
     materials: BTreeMap<String, String>,
+    /// How far above the path the set lies, in metres. Below it if negative. 0 is for a path
+    /// on the ground. rails are 0.2 high, so -0.2 is for a path along their tops.
+    #[serde(default)]
+    #[schemars(range(min = -100.0, max = 100.0))]
+    height: f64,
 }
 
 #[derive(Deserialize, JsonSchema)]

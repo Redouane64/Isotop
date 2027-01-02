@@ -588,6 +588,7 @@ Draw a path for each way that a train can take, and let them lie on each other w
 - **It changes as soon as all of it, with every wagon, is where both paths are the same.** Until then it goes on along its old path, so nothing happens if it is already past the points, and a train on a closed path takes the other way on its next round. If the paths are the same nowhere, it never changes.
 - **The same** is what is less than 1 cm apart and leads the same way, so give both paths the same points and radii there. The shared part must be longer than the train, and some metres more, so that players far away hear in time which way it takes.
 - **Back again** works too, also for a train that goes backwards: where the paths come together, it returns to the first one.
+- **Rails** are needed only once where the paths are the same. [`lay`](commands.md#change-a-path) leaves them out there for the second path by itself. By hand, give one of them `from` and `to`.
 - **Stops** belong to one path. Put one on each path for a station where trains on both are to stop.
 - **Shapes that `follow_path` moves** change in the same way. [`path_shared`](script-functions.md#path_shared) tells whether they can, because otherwise they are put on the nearest place of the other path at once.
 

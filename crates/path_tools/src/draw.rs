@@ -218,7 +218,9 @@ impl DrawPath {
         }
         let hint = "Adds its lines to the map. They follow the path when it changes.";
         if ui.button("Lay").on_hover_text(hint).clicked() {
-            let Options { width, materials } = &self.options;
+            let Options {
+                width, materials, ..
+            } = &self.options;
             let lay = json!({ "set": self.set, "width": width, "materials": materials });
             requests.push(Request {
                 command: "change-things".into(),

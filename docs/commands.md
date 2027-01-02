@@ -171,7 +171,8 @@ Each step chooses things in one way:
 - If a bend doesn't fit, nothing changes, and the error says which radius would.
 - `set` with `"closed": true` closes a path, and `null` opens it. `"path": "metro"` renames it, also in everything that follows it, and in trains and stops.
 - `copy` and `delete` take what follows the path along.
-- `lay` adds the lines of a `set` after the path: `rails`, `road`, `tunnel`, or a [group of the project](maps.md#your-own-sets-for-paths) such as `groups/fence.group`. `width` is from the left to the right side of all of it. `materials` replaces materials of the set by others.
+- `lay` adds the lines of a `set` after the path: `rails`, `road`, `tunnel`, or a [group of the project](maps.md#your-own-sets-for-paths) such as `groups/fence.group`. `width` is from the left to the right side of all of it. `materials` replaces materials of the set by others. `height` is how far above the path all of it lies, in metres, and 0 unless given. The sets are made for a path on the ground: the rails are 0.2 high, so `"height": -0.2` is for a path along their tops.
+- **Two paths that share a track**, as at a [switch](maps.md#switch-tracks), get its rails only once: where a path is the same as another one that leads the same way and has the same lines already, `lay` leaves them out, and writes `from` and `to` for the rest. So nothing flickers there, in whichever order the paths get their rails. Where the tracks part, their rails and sleepers still cross, and `compile-map` may list that.
 - `put_on` moves and turns the shapes of an entity to the nearest place on a `path`, and gives the entity that `path`. They stand on what lies there, such as rails, or `height` metres above the path. A `stop` gets its place on the path. [An example](maps.md#trains-on-paths) goes from the path to a train that rides.
 - `compile-map` says where a train would go through a wall.
 

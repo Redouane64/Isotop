@@ -873,6 +873,101 @@ fn an_agent_lays_rails_or_a_group_of_the_project_along_a_path() {
 }
 
 #[test]
+fn rails_lie_as_far_above_their_path_as_an_agent_says() {
+    let game = Game::new("lay-height");
+    let text = game.after(json!([
+        { "add": ["path tops  at 0 30 0.2  at 20 30 0.2"] },
+        { "paths": ["tops"], "lay": { "set": "rails", "height": -0.2 } },
+    ]));
+    let new = text.strip_prefix(MAP).unwrap();
+    assert_eq!(
+        new,
+        "path tops  at 0 30 0.2  at 20 30 0.2\n\
+         sweep tops  min -0.8 -0.1  max -0.7 0  texture metal\n\
+         sweep tops  min 0.7 -0.1  max 0.8 0  texture metal\n\
+         repeat tops  every 0.6  min -0.1 -1.1 -0.2  max 0.1 1.1 -0.1  texture planks\n"
+    );
+    let lay = json!({ "set": "rails", "height": 1000 });
+    let (message, _) = game.refused(json!([
+        { "add": ["path tops  at 0 30 0.2  at 20 30 0.2"] },
+        { "paths": ["tops"], "lay": lay },
+    ]));
+    assert!(message.contains("height"), "{message}");
+}
+
+#[test]
+fn two_paths_that_share_a_track_get_its_rails_once() {
+    let game = Game::new("lay-shared");
+    // They are the same from 9 to 14 m, where the side one begins to bend.
+    let paths = json!({ "add": [
+        "path main  at 0 30 0  at 40 30 0",
+        "path side  at 9 30 0  at 25 30 0 radius 11  at 25 10 0",
+    ] });
+    // How far along the x axis the shapes of each pair flicker.
+    let flickers = || {
+        let compiled = game.done("compile-map", json!({ "quality": "preview" }));
+        let warnings = compiled["warnings"].as_array().unwrap().iter();
+        let messages = warnings.filter_map(|w| w["message"].as_str());
+        let places = messages.filter_map(|message| message.split_once(" flicker at "));
+        places
+            .map(|(_, place)| place.split(' ').next().unwrap().parse().unwrap())
+            .collect::<Vec<f64>>()
+    };
+    // Written by hand, both have their rails where they are the same.
+    let rails = |path: &str| {
+        json!([
+            format!("sweep {path}  min -0.8 0.1  max -0.7 0.2  texture metal"),
+            format!("sweep {path}  min 0.7 0.1  max 0.8 0.2  texture metal"),
+        ])
+    };
+    game.after(json!([paths, { "add": rails("main") }, { "add": rails("side") }]));
+    let twice = flickers();
+    assert!(twice.iter().any(|x| *x < 14.0), "{twice:?}");
+
+    let text = game.after(json!([
+        paths,
+        { "paths": ["main", "side"], "lay": { "set": "rails" } },
+    ]));
+    let new: Vec<&str> = text.strip_prefix(MAP).unwrap().lines().skip(2).collect();
+    assert_eq!(new.len(), 6, "{text}");
+    for line in &new[..3] {
+        assert!(line.contains(" main ") && !line.contains("from"), "{line}");
+    }
+    for line in &new[3..] {
+        let (_, from) = line
+            .split_once(" side ")
+            .unwrap()
+            .1
+            .split_once("  from ")
+            .unwrap();
+        // 1 cm beside the other path, a little into the bend.
+        let from: f64 = from.parse().unwrap();
+        assert!((5.0..5.6).contains(&from), "{line}");
+    }
+    // What is left is where the tracks part: there the rails and sleepers cross each other.
+    let once = flickers();
+    assert!(once.iter().all(|x| *x > 14.0), "{once:?}");
+
+    // The other order gives the first part to the side path, and the same map to see.
+    let text = game.after(json!([
+        paths,
+        { "paths": ["side"], "lay": { "set": "rails" } },
+        { "paths": ["main"], "lay": { "set": "rails" } },
+    ]));
+    let rails = text.lines().filter(|line| line.starts_with("sweep main "));
+    let parts: Vec<&str> = rails
+        .filter_map(|line| line.split_once("  texture metal"))
+        .map(|(_, part)| part)
+        .collect();
+    assert_eq!(parts.len(), 4, "{text}");
+    assert!(
+        parts[0] == "  to 9" && parts[1].starts_with("  from 14."),
+        "{text}"
+    );
+    assert!(flickers().iter().all(|x| *x > 14.0));
+}
+
+#[test]
 fn an_agent_puts_a_train_and_its_stops_on_a_path() {
     let game = Game::new("put-on");
     let text = game.after(json!([
