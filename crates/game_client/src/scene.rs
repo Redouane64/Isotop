@@ -11,6 +11,7 @@ use crate::flights::Shown;
 use crate::hands::Hands;
 use crate::item_file::ItemPlace;
 use crate::loading::{Contents, Surface};
+use crate::marks::{self, Marks};
 use crate::moving_lights::MovingLights;
 use crate::pictures::{Pictures, Room, Wish};
 use crate::pieces::{Kind, Paint, Pieces};
@@ -23,6 +24,7 @@ use animations::{AnimationSet, Ground, Look};
 use assets::{Assets, Live, Model, Texture};
 use camera_api::Placement;
 pub use game_shared::Figure;
+use game_shared::protocol::ShownMark;
 use glam::{Mat4, Vec2, Vec3};
 use hitboxes::Player;
 use map_api::{Brush, Map};
@@ -68,6 +70,12 @@ pub struct Scene {
     items: HashMap<String, ShownItem>,
     /// The models that the map places.
     props: ShownProps,
+    /// Clamped textures used by sprites and surface marks.
+    extra_pictures: HashMap<String, ExtraPicture>,
+    /// Camera-facing sprites placed in the map.
+    sprites: Vec<map_api::Sprite>,
+    /// Fixed map marks and capped, fading dynamic marks.
+    marks: Marks,
     /// What is behind everything else.
     pub sky: Option<Sky>,
     backdrop: Option<Backdrop>,
@@ -164,11 +172,19 @@ impl ShownItem {
     }
 }
 
+/// A clamped texture loaded for a sprite or surface mark.
+struct ExtraPicture {
+    surface: Surface,
+    texture: TextureId,
+}
+
 /// The attachment point of the player's model that holds things.
 const GRIP: &str = "grip.R";
 /// Different ones in one game. The server names them, but the player's project has to
 /// have them.
 const MAX_ITEMS: usize = 256;
+/// Different clamped textures for dynamic sprites and marks in one scene.
+const MAX_EXTRA_PICTURES: usize = 256;
 /// As many bones as a model can have, none of which moves.
 pub(crate) const STILL: &[Mat4] = &[Mat4::IDENTITY; MAX_BONES];
 
@@ -230,6 +246,9 @@ impl Scene {
     pub fn new(renderer: &mut dyn Renderer, contents: Contents) -> Result<Self, RenderError> {
         let Contents {
             surfaces,
+            extra_surfaces,
+            sprites,
+            marks: map_marks,
             level,
             props,
             sky,
@@ -291,6 +310,34 @@ impl Scene {
                 part,
             });
         }
+        let mut extra_pictures = HashMap::new();
+        for (name, surface) in extra_surfaces {
+            let texture = create_clamped_texture(renderer, surface.texture.get())?;
+            extra_pictures.insert(name, ExtraPicture { surface, texture });
+        }
+        let mut marks = Marks::default();
+        for mark in &map_marks {
+            let Some(extra) = extra_pictures.get(&mark.texture) else {
+                continue;
+            };
+            let clipped = marks::clip_mark(
+                mark.position,
+                mark.normal,
+                mark.size,
+                mark.turn.to_radians(),
+                mark.mover,
+                parts
+                    .iter()
+                    .enumerate()
+                    .map(|(i, shown)| (i, &shown.part, shown.bounds)),
+            );
+            let glow = extra.surface.material.get().glow;
+            if let Some(placed) =
+                marks::upload_clipped(renderer, clipped.pieces, extra.texture, glow, mark.mover)?
+            {
+                marks.add_fixed(placed);
+            }
+        }
         let shown_sky = sky.as_ref().map(|sky| sky.show(renderer)).transpose()?;
         tracing::info!(
             meshes = parts.len(),
@@ -304,6 +351,9 @@ impl Scene {
             pages,
             changing,
             props: ShownProps::new(renderer, &mut room, props)?,
+            extra_pictures,
+            sprites,
+            marks,
             room,
             air,
             moving: MovingLights::default(),
@@ -336,6 +386,8 @@ impl Scene {
             destroy_draws(renderer, &item.draws);
         }
         self.props.destroy(renderer);
+        self.marks.destroy(renderer);
+        textures.extend(self.extra_pictures.values().map(|picture| picture.texture));
         let panorama = self.sky.and_then(|sky| sky.panorama);
         textures.extend(panorama.map(|panorama| panorama.texture));
         for mesh in meshes.into_iter().collect::<HashSet<_>>() {
@@ -410,6 +462,22 @@ impl Scene {
         }
         for item in self.items.values_mut() {
             item.refresh(renderer)?;
+        }
+        for picture in self.extra_pictures.values_mut() {
+            let old_name = picture.surface.material.get().texture.clone();
+            let mut changed = false;
+            if picture.surface.material.refresh() {
+                let new_mat = picture.surface.material.get();
+                if new_mat.texture != old_name {
+                    picture.surface.texture = content::texture(assets, new_mat);
+                    changed = true;
+                }
+            }
+            changed |= picture.surface.texture.refresh();
+            if changed {
+                let new_tex = create_clamped_texture(renderer, picture.surface.texture.get())?;
+                renderer.destroy_texture(std::mem::replace(&mut picture.texture, new_tex));
+            }
         }
         self.props.refresh(renderer, &mut self.room)
     }
@@ -574,6 +642,233 @@ impl Scene {
         self.load_models(renderer, assets, models)
     }
 
+    /// Loads or reuses a clamped texture for a sprite or surface mark.
+    fn load_extra_picture(
+        &mut self,
+        renderer: &mut dyn Renderer,
+        assets: &Assets,
+        name: &str,
+    ) -> Result<Option<(TextureId, f32)>, RenderError> {
+        if let Some(existing) = self.extra_pictures.get(name) {
+            return Ok(Some((
+                existing.texture,
+                existing.surface.material.get().glow,
+            )));
+        }
+        if self.extra_pictures.len() >= MAX_EXTRA_PICTURES {
+            return Ok(None);
+        }
+        let material = content::material(assets, name);
+        let texture = content::texture(assets, material.get());
+        let bytes = texture.get().rgba.len();
+        if self.room.take(bytes).is_err() {
+            return Ok(None);
+        }
+        let id = create_clamped_texture(renderer, texture.get())?;
+        let glow = material.get().glow;
+        self.extra_pictures.insert(
+            name.into(),
+            ExtraPicture {
+                surface: Surface { material, texture },
+                texture: id,
+            },
+        );
+        Ok(Some((id, glow)))
+    }
+
+    /// Resolves a dynamic mark picture: if the surface has a material surface name such as
+    /// `metal` and `<picture>_<surface>` exists in `assets`, uses that; otherwise uses `<picture>`.
+    fn resolve_mark_picture(
+        &mut self,
+        renderer: &mut dyn Renderer,
+        assets: &Assets,
+        picture: &str,
+        surface_kind: Option<&str>,
+    ) -> Result<Option<(TextureId, f32)>, RenderError> {
+        if let Some(kind) = surface_kind {
+            let variant = format!("{picture}_{kind}");
+            if let Some(existing) = self.extra_pictures.get(&variant) {
+                return Ok(Some((
+                    existing.texture,
+                    existing.surface.material.get().glow,
+                )));
+            }
+            let material = content::material(assets, &variant);
+            let texture = content::texture(assets, material.get());
+            let surface = Surface { material, texture };
+            if marks::has_picture(assets, &variant, &surface)
+                && self.extra_pictures.len() < MAX_EXTRA_PICTURES
+                && self.room.take(surface.texture.get().rgba.len()).is_ok()
+            {
+                let id = create_clamped_texture(renderer, surface.texture.get())?;
+                let glow = surface.material.get().glow;
+                self.extra_pictures.insert(
+                    variant,
+                    ExtraPicture {
+                        surface,
+                        texture: id,
+                    },
+                );
+                return Ok(Some((id, glow)));
+            }
+        }
+        self.load_extra_picture(renderer, assets, picture)
+    }
+
+    /// Places a single dynamic mark clipped onto static or mover geometry, subject to the global cap.
+    pub fn place_mark(
+        &mut self,
+        renderer: &mut dyn Renderer,
+        assets: &Assets,
+        mark: &world::Mark,
+        now: Duration,
+    ) -> Result<(), RenderError> {
+        let clipped = marks::clip_mark(
+            mark.place(),
+            mark.normal(),
+            mark.size(),
+            mark.turn(),
+            mark.mover(),
+            self.parts
+                .iter()
+                .enumerate()
+                .map(|(i, shown)| (i, &shown.part, shown.bounds)),
+        );
+        if clipped.pieces.is_empty() {
+            return Ok(());
+        }
+        let surface_kind = clipped
+            .primary_texture
+            .and_then(|texture| self.made_of(texture))
+            .map(String::from);
+        let Some((texture, glow)) =
+            self.resolve_mark_picture(renderer, assets, mark.picture(), surface_kind.as_deref())?
+        else {
+            return Ok(());
+        };
+        if let Some(placed) =
+            marks::upload_clipped(renderer, clipped.pieces, texture, glow, mark.mover())?
+        {
+            self.marks.add_dynamic(renderer, placed, now);
+        }
+        Ok(())
+    }
+
+    /// Ingests newly received network marks (deduplicating repeats) and advances oldest mark fading.
+    pub fn load_marks(
+        &mut self,
+        renderer: &mut dyn Renderer,
+        assets: &Assets,
+        incoming: &[ShownMark],
+        now: Duration,
+    ) -> Result<(), RenderError> {
+        for shown in incoming {
+            if self.marks.record_key((shown.tick, shown.number)) {
+                self.place_mark(renderer, assets, &shown.mark, now)?;
+            }
+        }
+        self.marks.step(renderer, now);
+        Ok(())
+    }
+
+    /// Advances fading on the oldest dynamic marks.
+    pub fn step_marks(&mut self, renderer: &mut dyn Renderer, now: Duration) {
+        self.marks.step(renderer, now);
+    }
+
+    /// Sets the global cap on dynamic marks, immediately evicting excess oldest marks.
+    pub fn set_mark_limit(&mut self, renderer: &mut dyn Renderer, limit: usize) {
+        self.marks.set_limit(renderer, limit);
+    }
+
+    /// Current global cap on dynamic marks.
+    pub fn mark_limit(&self) -> usize {
+        self.marks.limit()
+    }
+
+    /// Counts of `(fixed, dynamic)` marks currently in the scene.
+    pub fn mark_counts(&self) -> (usize, usize) {
+        (self.marks.fixed_count(), self.marks.dynamic_count())
+    }
+
+    /// Alpha of the oldest dynamic mark, if any.
+    pub fn oldest_mark_alpha(&self) -> Option<f32> {
+        self.marks.oldest_dynamic_alpha()
+    }
+
+    /// Loads clamped textures for camera-facing sprites placed by view scripts.
+    pub fn load_view_sprites<'a>(
+        &mut self,
+        renderer: &mut dyn Renderer,
+        assets: &Assets,
+        sprites: impl IntoIterator<Item = &'a view_scripts::WorldSprite>,
+    ) -> Result<(), RenderError> {
+        for sprite in sprites {
+            self.load_extra_picture(renderer, assets, &sprite.picture)?;
+        }
+        Ok(())
+    }
+
+    /// Camera-facing sprites from the map and from view scripts, ready for `Frame::sprites`.
+    pub fn sprites<'a>(
+        &self,
+        view: Option<&View>,
+        extra: impl IntoIterator<Item = &'a view_scripts::WorldSprite>,
+    ) -> Vec<render_api::Sprite> {
+        let visible = view.and_then(|view| self.visible(view.eye));
+        let may_show = |position: Vec3, size: [f32; 2]| {
+            let reach = Vec3::splat(size[0].max(size[1]) * 0.5);
+            view.is_none_or(|view| {
+                self.may_show(view, visible, (position - reach, position + reach))
+            })
+        };
+        let mut out = Vec::new();
+        for sprite in &self.sprites {
+            if !may_show(sprite.position, [sprite.width, sprite.height]) {
+                continue;
+            }
+            let Some(extra) = self.extra_pictures.get(&sprite.texture) else {
+                continue;
+            };
+            let [r, g, b] = sprite.color.map(|c| f32::from(c) / 255.0);
+            let blend = match sprite.blend {
+                map_api::SpriteBlend::Alpha => Blend::Alpha,
+                map_api::SpriteBlend::Add => Blend::Add,
+                map_api::SpriteBlend::Multiply => Blend::Multiply,
+            };
+            out.push(render_api::Sprite {
+                position: sprite.position,
+                size: [sprite.width, sprite.height],
+                texture: extra.texture,
+                color: [r, g, b, sprite.alpha],
+                brightness: sprite.brightness,
+                blend,
+            });
+        }
+        for sprite in extra {
+            if !may_show(sprite.position, sprite.size) {
+                continue;
+            }
+            let Some(picture) = self.extra_pictures.get(&sprite.picture) else {
+                continue;
+            };
+            let blend = match sprite.blend {
+                view_scripts::SpriteBlend::Alpha => Blend::Alpha,
+                view_scripts::SpriteBlend::Add => Blend::Add,
+                view_scripts::SpriteBlend::Multiply => Blend::Multiply,
+            };
+            out.push(render_api::Sprite {
+                position: sprite.position,
+                size: sprite.size,
+                texture: picture.texture,
+                color: sprite.color,
+                brightness: sprite.brightness,
+                blend,
+            });
+        }
+        out
+    }
+
     fn load_models<'a>(
         &mut self,
         renderer: &mut dyn Renderer,
@@ -711,6 +1006,24 @@ impl Scene {
         let lights_on = |bounds| self.lights_on(bounds);
         let props = (self.props).draws(view, movers, &self.air, time, may_show, lights_on);
         draws.extend(props);
+        self.marks.draws(
+            movers,
+            |part_index, pose| {
+                let shown = &self.parts[part_index];
+                let (tint, added) = marks::part_lighting(shown.lit.as_ref(), pose, &self.air);
+                let areas = shown.part.mover.is_none().then_some(&shown.part.areas);
+                let bounds = moved_bounds(pose, shown.bounds);
+                let lights = self.moving.on(bounds, areas, self.visibility.as_ref());
+                (shown.lightmap, tint, added, lights)
+            },
+            |mover, bounds| {
+                view.is_none_or(|view| match mover {
+                    Some(_) => self.may_show(view, visible, bounds),
+                    None => self.may_show(view, visible, bounds),
+                })
+            },
+            &mut draws,
+        );
         for posed in figures {
             let f = &posed.figure;
             // What someone holds can reach further than they do.
@@ -1007,6 +1320,19 @@ pub(crate) fn create_texture(
         height: texture.height,
         rgba: &texture.rgba,
         wrap: Wrap::Repeat,
+        has_smaller: true,
+    })
+}
+
+fn create_clamped_texture(
+    renderer: &mut dyn Renderer,
+    texture: &Texture,
+) -> Result<TextureId, RenderError> {
+    renderer.create_texture(&TextureData {
+        width: texture.width,
+        height: texture.height,
+        rgba: &texture.rgba,
+        wrap: Wrap::Clamp,
         has_smaller: true,
     })
 }

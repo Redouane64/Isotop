@@ -28,6 +28,10 @@ const TEXTURE_SHARE: f32 = 0.2;
 pub struct Contents {
     /// In the order of `Map::textures`.
     pub(crate) surfaces: Vec<Surface>,
+    /// Extra clamped pictures used by `Map::sprites` and `Map::marks`.
+    pub(crate) extra_surfaces: Vec<(String, Surface)>,
+    pub(crate) sprites: Vec<map_api::Sprite>,
+    pub(crate) marks: Vec<map_api::Mark>,
     pub level: Level,
     pub(crate) props: Props,
     pub(crate) sky: Option<Backdrop>,
@@ -115,6 +119,25 @@ impl Contents {
             room.take(more)?;
             on_loaded(surfaces.len() + props.loaded())?;
         }
+        let mut extra_surfaces: Vec<(String, Surface)> = Vec::new();
+        let extra_names = map
+            .sprites
+            .iter()
+            .map(|s| s.texture.as_str())
+            .chain(map.marks.iter().map(|m| m.texture.as_str()));
+        for name in extra_names {
+            if extra_surfaces.iter().any(|(other, _)| other == name) {
+                continue;
+            }
+            let material = content::material(assets, name);
+            let texture = content::texture(assets, material.get());
+            let others = surfaces
+                .iter()
+                .map(|other: &Surface| other.texture.get())
+                .chain(extra_surfaces.iter().map(|(_, other)| other.texture.get()));
+            room.take_picture(texture.get(), others)?;
+            extra_surfaces.push((name.into(), Surface { material, texture }));
+        }
         let sky = Backdrop::for_map(map, assets);
         room.take(sky.as_ref().map_or(0, Backdrop::bytes))?;
         let looks = looks(&surfaces);
@@ -137,6 +160,9 @@ impl Contents {
             lamps: lamps.collect(),
             volumes: map.volumes.clone(),
             surfaces,
+            extra_surfaces,
+            sprites: map.sprites.clone(),
+            marks: map.marks.clone(),
             props,
             player: Player::follow(assets),
             sky,
@@ -162,8 +188,9 @@ impl Contents {
     /// No file comes twice.
     pub fn problems(&self) -> Vec<(&str, Error)> {
         let mut problems: Vec<(&str, Error)> = Vec::new();
+        let extra = self.extra_surfaces.iter().map(|(_, surface)| surface);
         let sky = self.sky.iter().flat_map(|sky| &sky.panorama);
-        for surface in self.surfaces.iter().chain(sky) {
+        for surface in self.surfaces.iter().chain(extra).chain(sky) {
             let both = [surface.material.problem(), surface.texture.problem()];
             for (file, error) in both.into_iter().flatten() {
                 if problems.iter().all(|(other, _)| *other != file) {

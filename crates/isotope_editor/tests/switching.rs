@@ -128,6 +128,7 @@ impl Game {
                 sky: None,
                 fog: None,
                 draws: &scene.draws(None, &[], &movers, Duration::ZERO),
+                sprites: &[],
                 overlay: &Overlay::default(),
                 lights: &[],
             };

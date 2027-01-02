@@ -8,8 +8,8 @@ use crate::functions::{Host, List, Results, steps, text, to_world, unexpected};
 use glam::{Vec2, Vec3};
 use script_api::{Kind, MAX_LIST, Parameter, Value};
 use world::{
-    Actions, Arrival, Burst, Detail, Effect, EntityId, Item, Message, Player, PlayerId, Projectile,
-    Reached, ScreenPlace, ScreenText, Sound, Trace, World,
+    Actions, Arrival, Burst, Detail, Effect, EntityId, Item, Mark, Message, Player, PlayerId,
+    Projectile, Reached, ScreenPlace, ScreenText, Sound, Trace, World,
 };
 
 /// How far away a sound is heard unless the script says so, as for doors.
@@ -943,6 +943,74 @@ fn screen(list: &mut List) {
             });
             let colors = colors.collect::<Result<Vec<_>, _>>()?;
             host.world.burst(Burst::new(*place, *size as f32, &colors)?);
+            Ok(vec![])
+        },
+    );
+    list.while_running(
+        "place_mark",
+        "Places a flat picture on a surface for every player to see, cut at its edges. If the \
+         surface has a material surface name such as `metal`, the client first tries \
+         `<picture>_<surface>` and otherwise uses `<picture>`. All scripts together can place 32 \
+         in a step.",
+        vec![
+            input(
+                "picture",
+                Kind::Text,
+                "Material or texture name, such as `scorch` or `spray`: small letters, digits, \
+                 `-` and `_`, at most 32",
+            ),
+            input("at", Kind::Vector, "Where on the surface to place it"),
+            input(
+                "surface",
+                Kind::Vector,
+                "Straight out of the surface, as from `trace`",
+            ),
+            input(
+                "size",
+                Kind::Number,
+                "Width and height in metres, from 0.02 to 20. 0.3 unless given",
+            )
+            .optional(),
+            input(
+                "entity",
+                Kind::Entity,
+                "Entity with shapes that the mark moves with, as from `trace`",
+            )
+            .optional(),
+            input(
+                "turn",
+                Kind::Number,
+                "Turns the mark around `surface`, in degrees. 0 unless given",
+            )
+            .optional(),
+        ],
+        vec![],
+        |host, inputs| {
+            let [
+                Value::Text(picture),
+                Value::Vector(at),
+                Value::Vector(surface),
+                size,
+                entity,
+                turn,
+            ] = inputs
+            else {
+                return unexpected();
+            };
+            let size = match size {
+                Value::Number(size) => *size as f32,
+                _ => Mark::DEFAULT_SIZE,
+            };
+            let entity = match entity {
+                Value::Entity(id) => Some(*id),
+                _ => None,
+            };
+            let turn = match turn {
+                Value::Number(turn) => (*turn as f32).to_radians(),
+                _ => 0.0,
+            };
+            host.world
+                .place_mark_on(picture, *at, *surface, size, turn, entity)?;
             Ok(vec![])
         },
     );

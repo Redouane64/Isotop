@@ -175,6 +175,7 @@ pub fn session_of(message: &ToClient) -> Option<u64> {
         | ToClient::Music { session, .. }
         | ToClient::Flights { session, .. }
         | ToClient::Bursts { session, .. }
+        | ToClient::Marks { session, .. }
         | ToClient::CheatAnswer { session, .. }
         | ToClient::Talked { session, .. }
         | ToClient::Rows { session, .. }

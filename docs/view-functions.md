@@ -109,6 +109,30 @@ function draw()
 end
 ```
 
+## draw_sprite
+
+`draw_sprite(picture, at, size, height?, color?, alpha?, brightness?, blend?)`
+
+Draws a flat picture in the 3D world that always faces the camera.
+
+| Input | Value | Description |
+| --- | --- | --- |
+| `picture` | text | Material or texture name: small letters, digits, `-` and `_`, at most 32 |
+| `at` | vector | Where its middle is in the world |
+| `size` | number | How wide it is in metres, from 0.05 to 100 |
+| `height` | number, optional | How tall it is in metres, from 0.05 to 100. The same as `size` unless given |
+| `color` | vector, optional | Red, green and blue from 0 to 255, as in maps. White unless given |
+| `alpha` | number, optional | How solid it is, from 0 to 1. 1 unless given |
+| `brightness` | number, optional | How bright it is, from 0 to 100. 1 unless given |
+| `blend` | text, optional | `alpha`, `add` or `multiply`. `alpha` unless given |
+
+```luau
+function draw()
+	-- A soft additive glow hovering above the player.
+	draw_sprite("glow", own_place() + vector.create(0, 0, 2), 0.8, nil, vector.create(255, 220, 160), 0.9, 1.5, "add")
+end
+```
+
 ## draw_text
 
 `draw_text(place, text, right?, down?, size?, color?, font?)`

@@ -17,7 +17,7 @@ use crate::strike::Blow;
 use crate::talk::Talk;
 use crate::{
     Ask, Body, Burst, Effect, EntityId, EntityType, EntityTypes, Error, Happened, MAX_WARNINGS,
-    Player, PlayerId, SharedPhysics, Sight, Sound, Value,
+    Mark, Player, PlayerId, SharedPhysics, Sight, Sound, Value,
 };
 use glam::Vec3;
 use measurements::Timing;
@@ -158,6 +158,7 @@ pub struct World {
     pub(crate) sounds: Vec<Sound>,
     pub(crate) effects: Vec<(Effect, Option<PlayerId>)>,
     pub(crate) bursts: Vec<Burst>,
+    pub(crate) marks: Vec<Mark>,
     pub(crate) screens: Screens,
     pub(crate) held: BTreeMap<PlayerId, Item>,
     pub(crate) controls: BTreeMap<PlayerId, Control>,
@@ -223,6 +224,7 @@ impl World {
             sounds: Vec::new(),
             effects: Vec::new(),
             bursts: Vec::new(),
+            marks: Vec::new(),
             screens: Screens::default(),
             held: BTreeMap::new(),
             controls: BTreeMap::new(),
@@ -485,6 +487,7 @@ impl World {
         self.sounds.clear();
         self.effects.clear();
         self.bursts.clear();
+        self.marks.clear();
         self.doings.clear();
         self.falling.begin_step();
         self.holdings.clear();

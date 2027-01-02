@@ -542,6 +542,7 @@ fn a_changed_texture_appears_while_the_map_is_open() {
             sky: None,
             fog: None,
             draws: &scene.draws(None, &[], &[], Duration::ZERO),
+            sprites: &[],
             overlay: &render_api::Overlay::default(),
             lights: &[],
         };
@@ -620,6 +621,7 @@ fn a_changed_material_appears_while_the_map_is_open() {
             sky: None,
             fog: None,
             draws: &scene.draws(None, &[], &[], Duration::ZERO),
+            sprites: &[],
             overlay: &render_api::Overlay::default(),
             lights: &[],
         };

@@ -222,6 +222,7 @@ pub fn screenshot_model(context: &mut Context, input: ScreenshotModel) -> Result
         sky: None,
         fog: None,
         draws: &draws,
+        sprites: &[],
         overlay: &Overlay::default(),
         lights: &[],
     };

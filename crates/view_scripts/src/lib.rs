@@ -39,6 +39,8 @@ const LOAD_TIME: Duration = Duration::from_secs(2);
 const RELOAD_TIME: Duration = Duration::from_millis(250);
 /// Texts, their parts and boxes of all scripts together. Each gets an equal part.
 const MAX_SHAPES: usize = 256;
+/// 3D world sprites of all scripts together. Each gets an equal part.
+const MAX_SPRITES: usize = 128;
 /// Bytes of all texts together, in equal parts too. The time limits don't include
 /// what it takes to draw them. Two scripts can each show 10 texts of players with names.
 const MAX_TEXT: usize = 8192;
@@ -147,6 +149,27 @@ pub struct Pressed {
     pub was_pressed: bool,
 }
 
+/// How a 3D sprite drawn by a view script mixes with what is behind it.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum SpriteBlend {
+    #[default]
+    Alpha,
+    Add,
+    Multiply,
+}
+
+/// A flat picture in the 3D world that always faces the camera, drawn by a view script.
+#[derive(Clone, Debug, PartialEq)]
+pub struct WorldSprite {
+    pub picture: String,
+    pub position: Vec3,
+    pub size: [f32; 2],
+    /// Red, green, blue and alpha from 0 to 1.
+    pub color: [f32; 4],
+    pub brightness: f32,
+    pub blend: SpriteBlend,
+}
+
 /// Something that a script draws.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Shape {
@@ -208,6 +231,7 @@ struct Running {
     rests_until: Duration,
     /// What it drew last.
     shapes: Vec<Shape>,
+    sprites: Vec<WorldSprite>,
 }
 
 /// Loads the view scripts of a project: those that it chose for a map, or all without
@@ -336,6 +360,7 @@ impl ViewScripts {
             stops: 0,
             rests_until: Duration::ZERO,
             shapes: Vec::new(),
+            sprites: Vec::new(),
         };
         let is_same = |old: &Running| old.file == new.file;
         let is_missing = |old: &Running| {
@@ -352,6 +377,7 @@ impl ViewScripts {
             self.tried.remove(&old.file);
         }
         new.shapes = mem::take(&mut old.shapes);
+        new.sprites = mem::take(&mut old.sprites);
         *old = new;
     }
 
@@ -392,11 +418,18 @@ impl ViewScripts {
                 }
                 continue;
             };
-            self.host
-                .begin_script(&running.file, MAX_SHAPES / count, MAX_TEXT / count);
+            self.host.begin_script(
+                &running.file,
+                MAX_SHAPES / count,
+                MAX_TEXT / count,
+                MAX_SPRITES / count,
+            );
             let result = script.call(DRAW, &[], &mut functions.on(&mut self.host));
             match result {
-                Ok(_) => running.shapes = mem::take(&mut self.host.shapes),
+                Ok(_) => {
+                    running.shapes = mem::take(&mut self.host.shapes);
+                    running.sprites = mem::take(&mut self.host.sprites);
+                }
                 Err(error) => {
                     // A limit has ended it. After a mistake it still knows its variables.
                     if !script.defines(DRAW) {
@@ -411,6 +444,11 @@ impl ViewScripts {
     /// What is on the screen now, from back to front.
     pub fn shapes(&self) -> impl Iterator<Item = &Shape> {
         self.scripts.iter().flat_map(|running| &running.shapes)
+    }
+
+    /// 3D sprites that scripts placed in the world.
+    pub fn sprites(&self) -> impl Iterator<Item = &WorldSprite> {
+        self.scripts.iter().flat_map(|running| &running.sprites)
     }
 
     /// The names of the sounds that scripts have played since the last call.
@@ -460,6 +498,7 @@ impl Running {
         // The first rest is too short to see, but later ones would show old news.
         if self.stops > 1 {
             self.shapes.clear();
+            self.sprites.clear();
         }
         // Ever more rarely, so that it does not fill the log.
         if self.stops.is_power_of_two() {

@@ -567,6 +567,14 @@ pub fn to_client() -> Vec<ToClient> {
                 burst: Burst::new(Vec3::ONE, 5.0, &[[255, 0, 0]]).unwrap(),
             }],
         },
+        ToClient::Marks {
+            session: 5,
+            marks: vec![ShownMark {
+                tick: 63,
+                number: 2,
+                mark: world::Mark::new("scorch", Vec3::ONE, Vec3::Z, 0.4, 1.0, Some(1)).unwrap(),
+            }],
+        },
         ToClient::Shapes {
             session: 5,
             tick: 6,

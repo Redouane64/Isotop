@@ -512,6 +512,7 @@ pub fn drawing() -> Box<dyn FnMut()> {
                     sky: None,
                     fog: None,
                     draws: &scene.draws(None, &figures, &[], Duration::ZERO),
+                    sprites: &[],
                     overlay: &Overlay::default(),
                     lights: &[],
                 })
@@ -550,6 +551,7 @@ pub fn drawing_rooms() -> Box<dyn FnMut()> {
                 sky: None,
                 fog: None,
                 draws,
+                sprites: &[],
                 overlay: &Overlay::default(),
                 lights: &[],
             };
