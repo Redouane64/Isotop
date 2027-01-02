@@ -509,7 +509,7 @@ fn assets_are_listed_with_where_they_come_from_and_whether_they_are_used() {
         write(&agent, &format!("game/sounds/{i}.wav"), "");
     }
     let many = list(&["--kind", "sound"]);
-    assert_eq!(many["count"], 1006);
+    assert_eq!(many["count"], 1007);
     assert_eq!(many["assets"].as_array().unwrap().len(), 1000);
     let (code, error) = agent.json(&["list-assets", "--folder", "gone"]);
     assert_eq!((code, &error["error"]), (1, &json!("failed")), "{error}");
