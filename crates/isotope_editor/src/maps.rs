@@ -102,6 +102,8 @@ pub struct Loaded {
     pub texts: Texts,
     /// The scripts and models that were left out, and what is wrong with models.
     pub mistakes: Vec<project::Error>,
+    /// What the scripts do with paths.
+    pub scripted: rides::Scripted,
     pub registry: Registry,
     maps: Maps,
     languages: Languages,
@@ -171,6 +173,7 @@ pub fn load(
     let languages = registry.slot::<Languages>().clone();
     // It takes the languages.
     let (entity_types, mut mistakes) = maps.entity_types(&mut registry);
+    let scripted = rides::Scripted::read(&maps, &languages, &entity_types);
     mistakes.extend(more);
     mistakes.extend(in_items);
     mistakes.extend(maps.unread_folder());
@@ -198,6 +201,7 @@ pub fn load(
         settings,
         texts,
         mistakes,
+        scripted,
         registry,
         maps,
         languages,
@@ -368,7 +372,7 @@ fn compile_map(context: &Context, input: CompileMap) -> Result<Compiled, Error> 
         }
     }));
     warnings.extend(flickers(&loaded.file, map, &contents));
-    let hits = rides::hits(map, &rides::rides(&world, map));
+    let hits = rides::hits(map, &rides::rides(&world, map, &loaded.scripted));
     warnings.extend(hits.warnings(&loaded.file, map));
     warnings.extend(actions);
     let triangles = contents.model_triangles();

@@ -5,7 +5,7 @@
 //! refer to which, and what is wrong with them.
 
 use crate::play::TICK;
-use crate::rides::{Found, Ride, rides};
+use crate::rides::{Found, Ride, Scripted, rides};
 use crate::still_lights::{StillLight, still_lights};
 use crate::things::bounds_of_lights;
 use editor_api::{Line, place};
@@ -65,7 +65,7 @@ pub enum Of {
 }
 
 impl Known {
-    pub fn new(types: EntityTypes, map: &Map) -> Self {
+    pub fn new(types: EntityTypes, map: &Map, scripted: &Scripted) -> Self {
         let mut world = World::new(types, TICK);
         let warnings = game_server::create_entities(&mut world, map);
         let problems = warnings.first.into_iter();
@@ -73,7 +73,7 @@ impl Known {
             types: world.shared_types(),
             links: links(world.types(), &map.entities),
             riders: riders(world.types(), map),
-            rides: rides(&world, map),
+            rides: rides(&world, map, scripted),
             paths: world.paths().clone(),
             lights: still_lights(&world),
             found: Found::default(),
@@ -216,7 +216,10 @@ mod tests {
         let map = format!("isotope-map 1\nspawn at 0 0 0\n{lines}");
         let map = map_text::parse(map.as_bytes()).unwrap();
         let mut registry = modules::assemble(crate::MODULES).unwrap();
-        (Known::new(registry.take().unwrap(), &map), map)
+        (
+            Known::new(registry.take().unwrap(), &map, &Scripted::default()),
+            map,
+        )
     }
 
     #[test]

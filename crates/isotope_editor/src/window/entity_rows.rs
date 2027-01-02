@@ -609,7 +609,11 @@ mod tests {
         let text = format!("isotope-map 1\nspawn at 0 0 0\n{lines}");
         let map = map_text::parse(text.as_bytes()).unwrap();
         let mut registry = modules::assemble(crate::MODULES).unwrap();
-        (Known::new(registry.take().unwrap(), &map), map, text)
+        (
+            Known::new(registry.take().unwrap(), &map, &Default::default()),
+            map,
+            text,
+        )
     }
 
     /// The rows as text, with what is open, and the notes.
