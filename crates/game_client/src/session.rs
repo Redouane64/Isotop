@@ -20,7 +20,8 @@ use crate::health::{Connection, Second, session_of};
 use crate::items::{Confirmed, Items, SAME};
 use crate::movers::{Break, Movers};
 use crate::neighbors::Neighbor;
-use crate::news::News;
+use crate::news::{Newest, News};
+use crate::ongoing::Humming;
 use crate::scene::Figure;
 use crate::sharing::Sharing;
 use crate::showing::Asked;
@@ -50,7 +51,8 @@ use std::sync::Arc;
 use std::time::Duration;
 use view_scripts::SharedValues;
 use world::{
-    Channel, HeardText, Item, ListedPlayer, PlayerName, ScreenPlace, ScreenText, TalkText,
+    Channel, HeardText, Item, ListedPlayer, PlayerName, ScreenPlace, ScreenText, SoundArea,
+    TalkText,
 };
 
 pub(crate) const RESEND: Duration = Duration::from_millis(300);
@@ -288,6 +290,8 @@ struct World {
     /// How each of `Map::switched` shines, and the tick from which this is known.
     lamps: Vec<(u32, world::Shine)>,
     lights: CarriedLights,
+    ongoing: Newest<SeenOngoing>,
+    sound_areas: Newest<(u32, SoundArea)>,
     flights: Flights,
     bursts: Bursts,
     bodies: Bodies,
@@ -933,6 +937,8 @@ impl Session {
                     confirmed_beside: Vec2::ZERO,
                     music: Default::default(),
                     lights: CarriedLights::default(),
+                    ongoing: Newest::default(),
+                    sound_areas: Newest::default(),
                     flights: Flights::default(),
                     bursts: Bursts::default(),
                     sharing: Sharing::default(),
@@ -1047,6 +1053,22 @@ impl Session {
                 },
                 Some(world),
             ) if session == world.session => world.lights.hear(tick, lights),
+            (
+                ToClient::Ongoing {
+                    session,
+                    tick,
+                    sounds,
+                },
+                Some(world),
+            ) if session == world.session => world.ongoing.hear(tick, sounds),
+            (
+                ToClient::SoundAreas {
+                    session,
+                    tick,
+                    areas,
+                },
+                Some(world),
+            ) if session == world.session => world.sound_areas.hear(tick, areas),
             (ToClient::Flights { session, flights }, Some(world)) if session == world.session => {
                 for (id, flight) in flights {
                     world.flights.hear(world.snapshot_tick, id, flight);
@@ -1354,11 +1376,53 @@ impl Session {
             return Vec::new();
         };
         let time = world.view_time(now);
+        // What this player carries isn't shown in the past.
+        let times = [time + VIEW_DELAY, time];
+        world.lights.at(times, self.holders(world, now, look))
+    }
+
+    /// The sounds that go on, where they are now. What the server told about something that
+    /// isn't there is left out.
+    pub fn ongoing(&self, now: Duration) -> Vec<Humming<'_>> {
+        let world = self.world.as_ref();
+        let Some(world) = world.filter(|world| !world.ongoing.list().is_empty()) else {
+            return Vec::new();
+        };
+        let holder = self.holders(world, now, [0.0; 2]);
+        let sounds = world.ongoing.list().iter().filter_map(|seen| {
+            Some(Humming {
+                number: seen.number,
+                sound: &seen.sound,
+                place: holder(&seen.holder)?.0,
+                mover: match seen.holder {
+                    Holder::Mover(mover, _) => Some(mover.into()),
+                    _ => None,
+                },
+            })
+        });
+        sounds.collect()
+    }
+
+    /// The areas with a sound or an echo, each with its number.
+    pub fn sound_areas(&self) -> &[(u32, SoundArea)] {
+        let world = self.world.as_ref();
+        world.map_or(&[], |world| world.sound_areas.list())
+    }
+
+    /// Finds where what carries something is now, and how it is turned. `look` is as for
+    /// [`lights`](Self::lights).
+    fn holders(
+        &self,
+        world: &World,
+        now: Duration,
+        look: [f32; 2],
+    ) -> impl Fn(&Holder) -> Option<(Vec3, Quat)> {
+        let time = world.view_time(now);
         let ridden = world.movers.view(world.left(now));
         // Those that players carry are shown elsewhere.
         let movers = self.movers(now);
         let flights = world.flights.at(time);
-        let holder = |holder: &Holder| match *holder {
+        move |holder: &Holder| match *holder {
             Holder::Place(at) => Some((at, Quat::IDENTITY)),
             Holder::Player(YOU) => Some((self.eye(now)?, turned_as(look))),
             Holder::Player(id) => {
@@ -1375,9 +1439,7 @@ impl Session {
                 let flying = flights.iter().find(|flying| flying.id == id)?;
                 Some((flying.position, Quat::IDENTITY))
             }
-        };
-        // What this player carries isn't shown in the past.
-        world.lights.at([time + VIEW_DELAY, time], holder)
+        }
     }
 
     /// The bursts that can be seen now.

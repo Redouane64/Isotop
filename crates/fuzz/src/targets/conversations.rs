@@ -280,7 +280,11 @@ pub const CLIENT: Target = Target {
         let others = packets.iter().filter(|packet| {
             matches!(
                 packet,
-                ToClient::CheatAnswer { .. } | ToClient::Lights { .. } | ToClient::Bodies { .. }
+                ToClient::CheatAnswer { .. }
+                    | ToClient::Lights { .. }
+                    | ToClient::Ongoing { .. }
+                    | ToClient::SoundAreas { .. }
+                    | ToClient::Bodies { .. }
             )
         });
         let play = play.chain(others.map(|p| frame(0, &p.encode())));
@@ -353,6 +357,9 @@ fn run_client(input: &[u8]) -> bool {
         for light in session.lights(now, [1.0, 0.5]) {
             let way = light.direction.map_or(glam::Vec3::X, |(way, _)| way);
             assert!(light.place.is_finite() && light.color.is_finite() && way.is_finite());
+        }
+        for humming in session.ongoing(now) {
+            assert!(humming.place.is_finite());
         }
     }
     session.player().is_some()

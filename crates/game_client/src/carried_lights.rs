@@ -3,6 +3,7 @@
 
 //! Lights that move with players, movers and what flies, or flash for a moment.
 
+use crate::news::Newest;
 use game_shared::protocol::{Holder, SeenLight, YOU};
 use game_shared::tick_time;
 use glam::{Quat, Vec3};
@@ -38,20 +39,15 @@ impl HeardLight {
 
 /// What the server said last.
 #[derive(Default)]
-pub(crate) struct CarriedLights {
-    tick: u32,
-    list: Vec<SeenLight>,
-}
+pub(crate) struct CarriedLights(Newest<SeenLight>);
 
 impl CarriedLights {
     pub fn hear(&mut self, tick: u32, lights: Vec<SeenLight>) {
-        if tick >= self.tick {
-            (self.tick, self.list) = (tick, lights);
-        }
+        self.0.hear(tick, lights);
     }
 
     pub fn is_empty(&self) -> bool {
-        self.list.is_empty()
+        self.0.list().is_empty()
     }
 
     /// The times are the server's, in seconds: one for what this player carries, and one for
@@ -62,7 +58,7 @@ impl CarriedLights {
         [own, others]: [f64; 2],
         holder: impl Fn(&Holder) -> Option<(Vec3, Quat)>,
     ) -> Vec<HeardLight> {
-        let lights = self.list.iter().filter_map(|seen| {
+        let lights = self.0.list().iter().filter_map(|seen| {
             let time = match seen.holder {
                 Holder::Player(YOU) => own,
                 _ => others,
