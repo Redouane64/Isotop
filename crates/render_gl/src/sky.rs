@@ -6,14 +6,15 @@ use glam::Vec3;
 use glow::HasContext;
 use render_api::*;
 
-/// One triangle that is larger than the picture.
+/// One triangle that is larger than the picture, placed on the far plane so Early-Z
+/// skips pixels already covered by opaque geometry.
 const VERTEX: &str = "
 uniform vec3 u_rays[3];
 out vec3 v_way;
 void main() {
     vec2 at = vec2(gl_VertexID == 1 ? 3.0 : -1.0, gl_VertexID == 2 ? 3.0 : -1.0);
     v_way = u_rays[0] + u_rays[1] * at.x + u_rays[2] * at.y;
-    gl_Position = vec4(at, 0.0, 1.0);
+    gl_Position = vec4(at, 1.0, 1.0);
 }";
 
 /// The steps that the documentation of `Sky` lists. Straight up and down, a place
@@ -55,18 +56,42 @@ pub struct SkyPainter {
     program: glow::Program,
     /// Holds nothing, but OpenGL wants one.
     vao: glow::VertexArray,
+    rays: Option<glow::UniformLocation>,
+    horizon: Option<glow::UniformLocation>,
+    top: Option<glow::UniformLocation>,
+    ground: Option<glow::UniformLocation>,
+    sun: Option<glow::UniformLocation>,
+    sun_color: Option<glow::UniformLocation>,
+    haze: Option<glow::UniformLocation>,
+    height: Option<glow::UniformLocation>,
+    sun_size: Option<glow::UniformLocation>,
 }
 
 impl SkyPainter {
     pub fn new(gl: &glow::Context, header: &str) -> Result<Self, RenderError> {
         let program = build_program(gl, header, [VERTEX, FRAGMENT], &[], &["u_panorama"])?;
-        // SAFETY: a plain call on a current context.
-        let vao = unsafe { gl.create_vertex_array() }.map_err(device)?;
-        Ok(Self { program, vao })
+        // SAFETY: the program was just linked in this context.
+        unsafe {
+            let vao = gl.create_vertex_array().map_err(device)?;
+            let uniform = |name| gl.get_uniform_location(program, name);
+            Ok(Self {
+                rays: uniform("u_rays"),
+                horizon: uniform("u_horizon"),
+                top: uniform("u_top"),
+                ground: uniform("u_ground"),
+                sun: uniform("u_sun"),
+                sun_color: uniform("u_sun_color"),
+                haze: uniform("u_haze"),
+                height: uniform("u_height"),
+                sun_size: uniform("u_sun_size"),
+                program,
+                vao,
+            })
+        }
     }
 
-    /// Draws on the bound framebuffer, before anything else is drawn. `rays` is
-    /// what `Camera::rays` returns.
+    /// Draws on the bound framebuffer after opaque geometry and before blended surfaces.
+    /// `rays` is what `Camera::rays` returns.
     pub fn draw(
         &self,
         gl: &glow::Context,
@@ -81,23 +106,22 @@ impl SkyPainter {
         let height = sky.panorama.map_or(0.0, |panorama| panorama.height);
         // SAFETY: the program and the empty vertex array belong to this context.
         unsafe {
-            let uniform = |name| gl.get_uniform_location(self.program, name);
             gl.use_program(Some(self.program));
             let rays = rays.map(|ray| ray.to_array());
-            gl.uniform_3_f32_slice(uniform("u_rays").as_ref(), rays.as_flattened());
-            for (name, [r, g, b]) in [
-                ("u_horizon", sky.horizon),
-                ("u_top", sky.top),
-                ("u_ground", sky.ground),
-                ("u_sun", towards.to_array()),
-                ("u_sun_color", sun),
+            gl.uniform_3_f32_slice(self.rays.as_ref(), rays.as_flattened());
+            for (uniform, [r, g, b]) in [
+                (&self.horizon, sky.horizon),
+                (&self.top, sky.top),
+                (&self.ground, sky.ground),
+                (&self.sun, towards.to_array()),
+                (&self.sun_color, sun),
             ] {
-                gl.uniform_3_f32(uniform(name).as_ref(), r, g, b);
+                gl.uniform_3_f32(uniform.as_ref(), r, g, b);
             }
-            gl.uniform_1_f32(uniform("u_haze").as_ref(), Sky::HAZE);
-            gl.uniform_1_f32(uniform("u_height").as_ref(), height);
+            gl.uniform_1_f32(self.haze.as_ref(), Sky::HAZE);
+            gl.uniform_1_f32(self.height.as_ref(), height);
             gl.uniform_4_f32(
-                uniform("u_sun_size").as_ref(),
+                self.sun_size.as_ref(),
                 SkySun::DISC,
                 SkySun::EDGE,
                 SkySun::GLOW,
@@ -106,10 +130,13 @@ impl SkyPainter {
             gl.active_texture(glow::TEXTURE0);
             gl.bind_texture(glow::TEXTURE_2D, panorama);
             gl.disable(glow::BLEND);
-            gl.disable(glow::DEPTH_TEST);
+            gl.enable(glow::DEPTH_TEST);
+            gl.depth_func(glow::LEQUAL);
+            gl.depth_mask(false);
             gl.bind_vertex_array(Some(self.vao));
             gl.draw_arrays(glow::TRIANGLES, 0, 3);
-            gl.enable(glow::DEPTH_TEST);
+            gl.depth_func(glow::LESS);
+            gl.depth_mask(true);
         }
     }
 
