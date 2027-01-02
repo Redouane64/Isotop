@@ -60,6 +60,29 @@ function used(self)
 end
 ```
 
+## carrier
+
+`carrier(entity) -> player?`
+
+Tells which player carries an entity, such as a crate that they picked up.
+
+| Input | Value | Description |
+| --- | --- | --- |
+| `entity` | entity | Which one |
+
+| Result | Value | Description |
+| --- | --- | --- |
+| `player` | player, optional | Nothing if nobody carries it |
+
+```luau
+function used(self)
+	local player = carrier(self)
+	if player then
+		log(`{player_name(player)} carries this`)
+	end
+end
+```
+
 ## change_map
 
 `change_map(map, place?)`
@@ -304,6 +327,28 @@ Finds every entity with a name, the oldest first. At most 1000.
 function activated(self)
 	for _, gate in find_all("gate") do
 		activate(gate)
+	end
+end
+```
+
+## find_type
+
+`find_type(type) -> entities`
+
+Finds every entity of a type, the oldest first. At most 1000.
+
+| Input | Value | Description |
+| --- | --- | --- |
+| `type` | text | The name of the type |
+
+| Result | Value | Description |
+| --- | --- | --- |
+| `entities` | list of entities | Empty if there are none |
+
+```luau
+function activated(self)
+	for _, door in find_type("door") do
+		activate(door)
 	end
 end
 ```
@@ -920,6 +965,29 @@ function used(self)
 end
 ```
 
+## player_carries
+
+`player_carries(player) -> entity?`
+
+Tells which entity a player carries. What they hold as an item, from `player_hold`, does not count.
+
+| Input | Value | Description |
+| --- | --- | --- |
+| `player` | player | Which one |
+
+| Result | Value | Description |
+| --- | --- | --- |
+| `entity` | entity, optional | Nothing if they carry none |
+
+```luau
+function used(self)
+	local player = user(self)
+	if player and player_carries(player) == self then
+		log("they have it in their hands")
+	end
+end
+```
+
 ## player_control
 
 `player_control(player, entity?, camera?, direction?, aside?, upward?) -> controls`
@@ -1142,6 +1210,31 @@ function used(self)
 	if player then
 		player_leave_body(player, 20)
 		teleport(player, vector.create(0, -6, 0))
+	end
+end
+```
+
+## player_let_go
+
+`player_let_go(player) -> entity?`
+
+Takes what a player carries out of their hands, without throwing it. It is then where they held it, and goes on from there as its type decides: a `pushable` falls. They can pick it up again at once, so when they may is up to the game.
+
+| Input | Value | Description |
+| --- | --- | --- |
+| `player` | player | Which one |
+
+| Result | Value | Description |
+| --- | --- | --- |
+| `entity` | entity, optional | What they carried. Nothing if they carried none |
+
+```luau
+function activated(self)
+	-- Nobody takes anything along from here.
+	for _, player in players() do
+		if player_let_go(player) then
+			log(`{player_name(player)} let go`)
+		end
 	end
 end
 ```
@@ -1903,6 +1996,29 @@ function timer(self)
 end
 ```
 
+## size
+
+`size(entity) -> size, middle`
+
+Tells how large the shapes of an entity are, so that a script need not know the map.
+
+| Input | Value | Description |
+| --- | --- | --- |
+| `entity` | entity | Which one |
+
+| Result | Value | Description |
+| --- | --- | --- |
+| `size` | vector | Of the box around them, in metres along the axes of the map, as the map puts them |
+| `middle` | vector | Of that box, where the map puts them. `place` tells where it is now |
+
+```luau
+function used(self)
+	-- Up by its own height, however high the map makes it.
+	local box = size(self)
+	move_to(self, vector.create(0, 0, box.z), 4)
+end
+```
+
 ## state
 
 `state(property, default?, description)`
@@ -2146,6 +2262,26 @@ Tells how far the shapes of an entity are turned from how the map puts them.
 function used(self)
 	-- An eighth of a turn more each time.
 	turn_to(self, turned(self) + 45, 360)
+end
+```
+
+## type_of
+
+`type_of(entity) -> type`
+
+Tells the type of an entity.
+
+| Input | Value | Description |
+| --- | --- | --- |
+| `entity` | entity | Which one |
+
+| Result | Value | Description |
+| --- | --- | --- |
+| `type` | text | Its name, as maps write it |
+
+```luau
+function activated(self)
+	log(`this is a {type_of(self)} near a {type_of(find("gate"))}`)
 end
 ```
 

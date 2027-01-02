@@ -4,7 +4,9 @@
 //! What scripts on the server can call.
 
 use crate::definition::{Definition, NEVER, TIMER};
-use crate::{allowed, control, drawing, falling, lights, paths, saving, surroundings, talk};
+use crate::{
+    allowed, carrying, control, drawing, falling, lights, paths, saving, surroundings, talk,
+};
 use physics_api::{Motion, Turn};
 use script_api::{Function, Functions, Kind, MAX_LIST, Parameter, Value};
 use std::mem;
@@ -179,6 +181,7 @@ pub fn functions() -> Functions<Host> {
     surroundings::define(&mut list);
     control::define(&mut list);
     falling::define(&mut list);
+    carrying::define(&mut list);
     lights::define(&mut list);
     saving::define(&mut list);
     talk::define(&mut list);
@@ -383,6 +386,31 @@ fn entities(list: &mut List) {
         },
     );
     list.while_running(
+        "size",
+        "Tells how large the shapes of an entity are, so that a script need not know the map.",
+        vec![entity()],
+        vec![
+            input(
+                "size",
+                Kind::Vector,
+                "Of the box around them, in metres along the axes of the map, as the map puts them",
+            ),
+            input(
+                "middle",
+                Kind::Vector,
+                "Of that box, where the map puts them. `place` tells where it is now",
+            ),
+        ],
+        |host, inputs| match inputs {
+            [Value::Entity(id)] => {
+                let bounds = host.world.body(*id).map_err(text)?.bounds;
+                let size = Value::Vector(bounds.max - bounds.min);
+                Ok(vec![size, Value::Vector((bounds.min + bounds.max) / 2.0)])
+            }
+            _ => unexpected(),
+        },
+    );
+    list.while_running(
         "move_to",
         "Moves the shapes of an entity in a straight line. They stop if something is in the way. \
          Without a speed they are there at the end of this step, without a sound and without \
@@ -572,6 +600,41 @@ fn entities(list: &mut List) {
             };
             let found = host.world.find(name).take(MAX_LIST);
             Ok(vec![Value::List(found.map(Value::Entity).collect())])
+        },
+    );
+    list.while_running(
+        "find_type",
+        "Finds every entity of a type, the oldest first. At most 1000.",
+        vec![input("type", Kind::Text, "The name of the type")],
+        vec![input(
+            "entities",
+            Kind::List(&Kind::Entity),
+            "Empty if there are none",
+        )],
+        |host, inputs| {
+            let [Value::Text(type_name)] = inputs else {
+                return unexpected();
+            };
+            let world = &host.world;
+            if world.types().get(type_name).is_none() {
+                return Err(format!("there is no type `{type_name}`"));
+            }
+            let is_one = |id: &EntityId| world.type_of(*id).is_ok_and(|t| t.name() == type_name);
+            let found = world.ids().filter(is_one).take(MAX_LIST);
+            Ok(vec![Value::List(found.map(Value::Entity).collect())])
+        },
+    );
+    list.while_running(
+        "type_of",
+        "Tells the type of an entity.",
+        vec![entity()],
+        vec![input("type", Kind::Text, "Its name, as maps write it")],
+        |host, inputs| match inputs {
+            [Value::Entity(id)] => {
+                let name = host.world.type_of(*id).map_err(text)?.name();
+                Ok(vec![Value::Text(name.into())])
+            }
+            _ => unexpected(),
         },
     );
     list.while_running(

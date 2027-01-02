@@ -146,6 +146,8 @@ fn run(world: &mut World, id: EntityId) -> Result<(), Error> {
             && size.max_element() <= MAX_CARRIED_SIZE
         {
             world.body_mut(id)?.carried_by = Some(user);
+            // `World::put_down` can end the carrying without asking here.
+            world.set(id, "velocity", Vec3::ZERO)?;
             return carry(world, id, user, false);
         }
     }
