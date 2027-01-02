@@ -8,6 +8,7 @@
 //! step of the world, and what does not fit waits for a later step.
 
 mod allowed;
+mod carrying;
 mod control;
 mod definition;
 mod drawing;
