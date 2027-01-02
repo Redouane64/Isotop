@@ -161,7 +161,7 @@ A player can leave at any time. Then `is_playing` returns false, and never true 
 
 `show_message` writes a line on the screen of one player or of everyone, `flash_screen` fills the view with a color for a moment, [`cover_screen`](script-functions.md#cover_screen) fades to a color that stays, and `shake_screen` shakes the view of whoever is near a place. `burst` shows glowing pieces that fly apart. They change neither the aim nor the way anyone walks.
 
-For an end that fades to black, call `cover_screen(vector.zero, 3)`. The crosshair, the texts of `show_text` and what [view scripts](view-scripts.md#a-text-in-the-middle-of-the-screen) draw stay in front of the color, so the last words can stand on it. `flash_screen` with the same color lets the view come back. Players only see a cover that began while they were in the game, so show it again for someone who joins later.
+For an end that fades to black, call `cover_screen(vector.zero, 3)`. The crosshair, the texts of `show_text` and what [view scripts](view-scripts.md#a-text-in-the-middle-of-the-screen) draw stay in front of the color, so the last words can stand on it. `flash_screen` with the same color lets the view come back. It is never left out, though it may begin a moment later, and another `cover_screen` changes the color without showing the world in between. Players only see a cover that began while they were in the game, so show it again for someone who joins later.
 
 [`player_fall`](script-functions.md#player_fall) lets a player go limp and [`player_rise`](script-functions.md#player_rise) lets them stand again. [Ragdolls](models.md#ragdolls) has an example.
 
