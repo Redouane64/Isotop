@@ -189,7 +189,7 @@ Each step chooses things in one way:
 
 These work as the commands for [maps](#change-a-map) do, with revisions and with the same kept versions.
 
-- They reach `isotope.toml`, `settings.toml`, the `.toml` files directly in `menus`, `controls`, `texts` and `materials`, and the files directly in `scripts`, `item-scripts` and `view-scripts`. They change nothing else, and no links.
+- They reach `isotope.toml`, `settings.toml`, the `.toml` files directly in `menus`, `controls`, `texts`, `materials` and `surfaces`, and the files directly in `scripts`, `item-scripts` and `view-scripts`. They change nothing else, and no links.
 - `read-file` also shows the files of packages, and names the `package`. They can't be changed. To replace a script of a package, make one in the project that defines the same type. For other files, make one with the same name.
 - `write-file` makes a new file without a `revision`. With one, it replaces all lines of that version.
 - `write-files` does the same for up to 50 files in one call: `--files '[{ "file": "menus/chat.toml", "lines": ["…"] }, { "file": "view-scripts/chat.luau", "lines": ["…"], "revision": "5f0c21d3a9b4e876" }]'`. It checks all of them before it writes the first, and if one is refused, none is written. `warnings` is about all of them together, so a menu and the script that it names can come in one call. `undo-file` takes back each replacement by itself.

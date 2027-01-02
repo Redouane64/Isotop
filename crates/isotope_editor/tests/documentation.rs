@@ -571,6 +571,14 @@ fn check_toml(text: &str) -> (&'static str, Checked) {
                 .map(drop)
                 .map_err(|error| (error.line, error.message)),
         );
+    } else if has(&["sounds"]) {
+        let surface = material_toml::import_surface(bytes);
+        return (
+            "surfaces",
+            surface
+                .map(drop)
+                .map_err(|error| (error.line, error.message)),
+        );
     } else if tables_have(&["usual"]) {
         ("settings", settings::GameSettings::read(bytes).map(drop))
     } else {
@@ -614,6 +622,7 @@ fn settings_and_other_data_can_be_read() {
         ("translations", 1),
         ("animations", 1),
         ("materials", 1),
+        ("surfaces", 1),
         ("JSON", 4),
     ]);
 }

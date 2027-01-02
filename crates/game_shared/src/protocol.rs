@@ -2028,7 +2028,9 @@ impl ToClient {
                     let w = w.u32(played.tick).u8(played.number);
                     // The first command has the number 1.
                     let w = w.u32(played.command.unwrap_or(0)).text(sound.name());
-                    w.vec3(sound.place()).f32(sound.range())
+                    w.vec3(sound.place())
+                        .f32(sound.range())
+                        .text(sound.material().unwrap_or_default())
                 };
                 sounds.iter().fold(w, add).0
             }
@@ -2396,6 +2398,10 @@ impl ToClient {
                     let (tick, number, command) = (r.u32()?, r.u8()?, r.u32()?);
                     let (name, place) = (r.text(Sound::MAX_NAME)?, r.vec3()?);
                     let sound = Sound::new(name, place, r.f32()?);
+                    let sound = match r.text(Sound::MAX_MATERIAL)? {
+                        "" => sound,
+                        material => sound.and_then(|sound| sound.on(material)),
+                    };
                     sounds.push(Played {
                         tick,
                         number,
@@ -3776,7 +3782,7 @@ mod tests {
             tick: 5,
             number,
             command: (number > 0).then_some(u32::MAX),
-            sound: sound.unwrap(),
+            sound: sound.unwrap().on(&"A".repeat(Sound::MAX_MATERIAL)).unwrap(),
         }
     }
 
@@ -3800,7 +3806,8 @@ mod tests {
         // After the start of a packet, the session, the count, the tick, the
         // number, the command and the length of the name.
         let name = 5 + 8 + 1 + 4 + 1 + 4 + 1;
-        let range = good.len() - 4;
+        let material = good.len() - Sound::MAX_MATERIAL;
+        let range = material - 1 - 4;
         let with = |at: usize, bytes: &[u8]| {
             let mut packet = good.clone();
             packet[at..at + bytes.len()].copy_from_slice(bytes);
@@ -3813,6 +3820,13 @@ mod tests {
         for bad in [0.0f32, -1.0, f32::NAN, 1001.0] {
             let packet = with(range, &bad.to_le_bytes());
             assert_eq!(packet, Err(Invalid::Malformed), "{bad}");
+        }
+        assert!(with(material, b"b-2_C").is_ok());
+        for bad in [&b"../"[..], b"/", b" ", b"\xff"] {
+            assert_eq!(with(material, bad), Err(Invalid::Malformed), "{bad:?}");
+        }
+        for length in [0, 1, Sound::MAX_MATERIAL as u8 + 1] {
+            assert!(with(material - 1, &[length]).is_err(), "{length}");
         }
         assert_eq!(with(5 + 8, &[255]), Err(Invalid::Malformed));
     }

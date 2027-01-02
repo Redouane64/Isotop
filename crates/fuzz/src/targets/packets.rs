@@ -423,7 +423,12 @@ pub fn to_client() -> Vec<ToClient> {
                     tick: 6,
                     number,
                     command: Some(number.into()).filter(|command| *command != 0),
-                    sound: Sound::new("alarm-1", Vec3::X, 22.0).unwrap(),
+                    sound: match number {
+                        0 => Sound::new("alarm-1", Vec3::X, 22.0).unwrap(),
+                        _ => Sound::new("alarm-1", Vec3::X, 22.0)
+                            .and_then(|sound| sound.on("Floor_1"))
+                            .unwrap(),
+                    },
                 })
                 .collect(),
         },

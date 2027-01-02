@@ -37,7 +37,7 @@ use game_shared::seen::{self, Seen};
 use game_shared::{MapGround, TICK_SECONDS, TICKS_PER_SECOND, TICKS_PER_SNAPSHOT, tick_time};
 use glam::{Quat, Vec2, Vec3};
 use item_scripts::{ItemScripts, Kick, Turn};
-use map_api::{MAX_COORDINATE, Map};
+use map_api::{MAX_COORDINATE, Map, VolumeKind};
 use net_api::slow::{Endpoint, Faults};
 use net_api::{MAX_PACKET, Transport, Untrusted};
 use physics_api::{Bounds, Command, Physics, PlayerState, Pose, Touched, carried_place};
@@ -160,6 +160,15 @@ impl fmt::Display for SessionError {
 }
 
 impl Error for SessionError {}
+
+/// A sound in the animation of a player, such as a step.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Stepped {
+    pub sound: String,
+    pub place: Vec3,
+    /// What they stand on or wade through, as in [`Touched::ground`].
+    pub ground: Option<usize>,
+}
 
 /// A server that a session talked to. Another session can go on with it, which costs the
 /// server less than another connection.
@@ -1439,8 +1448,8 @@ impl Session {
     }
 
     /// The sounds of what happened in the animations of players since the last call,
-    /// such as steps, and where. Each comes once, however seldom this is called.
-    pub fn take_steps(&mut self, now: Duration) -> Vec<(String, Vec3)> {
+    /// such as steps. Each comes once, however seldom this is called.
+    pub fn take_steps(&mut self, now: Duration) -> Vec<Stepped> {
         let Some(world) = &mut self.world else {
             return Vec::new();
         };
@@ -1461,14 +1470,30 @@ impl Session {
             found.extend(sounds.map(|sound| (Maker::Player(YOU), sound)));
         }
         let movers = world.movers.view(world.left(now));
-        let place = |maker| match maker {
-            Maker::Player(YOU) => Some(world.player.as_ref()?.state.position),
-            Maker::Player(id) => Some(between(world.others.get(&id)?, time, &movers)?.position),
-            Maker::Unseen(place) => Some(place),
+        let solid = world.movers.poses();
+        let heard = |(maker, sound)| {
+            let (place, ground) = match maker {
+                Maker::Player(YOU) => {
+                    let player = world.player.as_ref()?;
+                    let place = player.state.position;
+                    (place, world.water_at(place).or(player.touched.ground))
+                }
+                Maker::Player(id) => {
+                    let track = world.others.get(&id)?;
+                    // The physics has the movers where they are for this player.
+                    let on_solid = between(track, time, &solid)?.position;
+                    let place = between(track, time, &movers)?.position;
+                    (place, world.ground_at(on_solid))
+                }
+                Maker::Unseen(place) => (place, world.ground_at(place)),
+            };
+            Some(Stepped {
+                sound,
+                place,
+                ground,
+            })
         };
-        let found = found.into_iter();
-        let found = found.filter_map(|(maker, sound)| Some((sound, place(maker)?)));
-        found.collect()
+        found.into_iter().filter_map(heard).collect()
     }
 }
 
@@ -1775,6 +1800,25 @@ impl World {
             Some(self.bodies.show(*id, figure, time, Some(&ground)))
         });
         figures.collect()
+    }
+
+    /// The texture of the water or the floor at the feet of someone who stands here.
+    fn ground_at(&self, feet: Vec3) -> Option<usize> {
+        const ABOVE: f32 = 0.25;
+        // Someone at the edge of a step has the middle of their feet in front of it.
+        const BELOW: f32 = 0.5;
+        self.water_at(feet).or_else(|| {
+            let down = Vec3::NEG_Z * (ABOVE + BELOW);
+            self.physics.trace(feet + Vec3::Z * ABOVE, down)?.texture
+        })
+    }
+
+    fn water_at(&self, feet: Vec3) -> Option<usize> {
+        let wet = self.physics.wet(&PlayerState::at(feet))?;
+        match self.map.volumes.get(wet.volume)?.kind {
+            VolumeKind::Water { paint, .. } => Some(paint.texture),
+            _ => None,
+        }
     }
 
     fn ground(&self, now: Duration) -> MapGround<'_> {

@@ -414,6 +414,7 @@ declare function place(entity: Entity): vector
 --- @param sound `alarm` for the file `sounds/alarm.wav`: small letters, digits, `-` and `_`, at most 32. Without the file there is silence
 --- @param at A place in the world, or an entity with shapes, for where it is now
 --- @param distance How many metres away it becomes silent, up to 1000. 22 unless given
+--- @param material What it is heard on, as `trace` returns it: if the project has [another sound](materials.md#surfaces-for-sounds-and-effects) for that, it plays instead
 --- For: scripts
 ---
 --- Plays a sound where the player is, for everyone near. A script can play 4 in a step.
@@ -424,7 +425,7 @@ declare function place(entity: Entity): vector
 --- Plays a sound that only this player hears. Only 4 new ones are heard in a step, 32 different ones in a game, and none without its file.
 --- @param name The file in the folder `sounds`, without its ending
 --- For: view-scripts
-declare function play_sound(sound: string, at: any, distance: number?): ()
+declare function play_sound(sound: string, at: any, distance: number?, material: string?): ()
 
 --- Lets a player do something that others see, such as waving, on top of how they move. It replaces the last one.
 --- @param player Which one
@@ -537,7 +538,7 @@ declare function player_speed(player: Player): vector
 --- @param direction Where to, with any length but 0, such as from `player_look`
 --- @param distance How far in metres, more than 0 and up to 1000
 --- For: scripts
-declare function player_trace(player: Player, direction: vector, distance: number): (vector?, vector?, Entity?, Player?, string?)
+declare function player_trace(player: Player, direction: vector, distance: number): (vector?, vector?, Entity?, Player?, string?, string?)
 
 --- Tells how deep a player is in water, slime or lava.
 --- @param player Which one
@@ -865,7 +866,7 @@ declare function time(): number
 --- @param from Where it starts, at most 1000 metres from the middle of the map
 --- @param to Where it ends, also at most 1000 metres from there
 --- For: scripts
-declare function trace(from: vector, to: vector): (vector?, vector?, Entity?, Player?)
+declare function trace(from: vector, to: vector): (vector?, vector?, Entity?, Player?, string?)
 
 --- Returns a text in the language of this player, or as it is if the game has no translation of it. `draw_text` does this by itself for texts without changing parts.
 --- @param text Such as `{count} of {all} coins`

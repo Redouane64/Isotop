@@ -744,7 +744,7 @@ Read-only.
 
 ## list-files
 
-Lists the texts of a project besides its maps and groups: isotope.toml, settings.toml, and the menus, controls, texts, scripts, item scripts, view scripts and materials. With a map, only those that it uses: the scripts of its entities and what they name, its view scripts, menus, controls and materials, and what every map needs.
+Lists the texts of a project besides its maps and groups: isotope.toml, settings.toml, and the menus, controls, texts, scripts, item scripts, view scripts, materials and surfaces. With a map, only those that it uses: the scripts of its entities and what they name, its view scripts, menus, controls and materials, and what every map needs.
 
 Read-only.
 

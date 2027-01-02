@@ -319,7 +319,7 @@ fn play(project: &Project) -> (usize, bool) {
         for (player, heard) in players.iter_mut().zip(&mut heard) {
             player.update(tick * count, Command::default()).unwrap();
             let sounds = player.take_steps(tick * count).into_iter();
-            *heard += sounds.filter(|(name, _)| name == "grow-sound").count();
+            *heard += sounds.filter(|step| step.sound == "grow-sound").count();
         }
     }
     assert_eq!(heard[0], heard[1]);

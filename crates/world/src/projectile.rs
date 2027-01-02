@@ -392,6 +392,7 @@ impl World {
                         share,
                         normal,
                         mover: None,
+                        texture: None,
                     },
                     player: Some(player.id),
                     entity: None,

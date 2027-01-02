@@ -1460,8 +1460,9 @@ fn hear(
     for sound in session.take_sounds() {
         sounds.play(session.physics(), assets, &sound)?;
     }
-    for (sound, at) in session.take_steps(now) {
-        sounds.step(session.physics(), assets, &sound, at)?;
+    for step in session.take_steps(now) {
+        let surface = step.ground.and_then(|ground| scene.made_of(ground));
+        sounds.step(session.physics(), assets, &step.sound, step.place, surface)?;
     }
     let made_of = |texture| scene.made_of(texture);
     for (kind, at) in pieces.follow(session, now, made_of) {

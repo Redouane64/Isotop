@@ -61,11 +61,27 @@ A new file for a name that had none only appears when the map is opened again. T
 
 `Physics::move_player` returns what the player stands on as a number, the position of the name in `Map::textures`. The physics knows nothing else about materials. `Client::stands_on` and `Scene::made_of` turn the number into the `surface` of the material, and `run-game` shows it after each move. The engine's own textures are `stone`, `wood` or `metal`, and its water is `water`.
 
+A project can give a surface sounds of its own. The file `surfaces/metal.toml` is for everything whose material has `surface = "metal"`:
+
+```toml
+[sounds]
+footstep = "footstep-metal"
+footstep-right = "footstep-metal"
+bullet-hit = "clang"
+```
+
+On the left is a sound that would play, and on the right the one of `sounds` that plays there instead, here `sounds/footstep-metal.wav`. Up to 64 are possible. A sound without a line here, and every sound on a surface without a file, plays as usual. This counts for:
+
+- The [events in the animations of players](models.md#a-file-about-the-animations), such as steps. What is below the player decides, also a door, a lift or a train. In water, its surface does. On models, in the air and on other players the usual sound plays.
+- Sounds that a script plays with [`play_sound`](script-functions.md#play_sound) and the material that it hit, as [`trace`](script-functions.md#trace) and [`player_trace`](script-functions.md#player_trace) return it. The server doesn't need the file for it.
+
+`check-project` warns if a surface names a sound that is missing.
+
 `wood`, `glass`, `metal` and `stone` also decide [what something breaks into](maps.md#things-that-break). Any other name is allowed.
 
 ## For programs
 
-The importer is the crate `material_toml`, and `content::material` finds what a name in a map means. Renderers get only the fixed description in `render_api::Material`. To add a setting:
+The crate `material_toml` has the importers for materials and surfaces, and `content::material` finds what a name in a map means. Renderers get only the fixed description in `render_api::Material`. To add a setting:
 
 1. Add it to `assets::Material`, and raise `FORMAT` there.
 2. Read it in `material_toml`, and raise the version of the importer.

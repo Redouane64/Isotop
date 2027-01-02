@@ -442,6 +442,15 @@ fn hostile_calls_are_refused() {
             "no longer exists",
         ),
         ("player_trace(self, vector.one, 1)", "must be: player"),
+        (
+            "play_sound('a', vector.zero, 9, '../a')",
+            "the name of a material",
+        ),
+        (
+            "play_sound('a', vector.zero, 9, '')",
+            "the name of a material",
+        ),
+        ("play_sound('a', vector.zero, 9, 5)", "text"),
         ("random(1, 0)", "above"),
         ("random(-1.7e308, 1.7e308)", "too far"),
         ("property('late', 1, 'x')", "outside every function"),
@@ -1562,6 +1571,32 @@ fn a_script_strikes_things_and_hears_who_struck_it() {
     assert_eq!(left, [1, 1, 0]);
 }
 
+#[test]
+fn a_script_plays_the_sound_of_what_it_hits() {
+    let code = "local from = vector.create(0, 0, 1)
+        local down, _, _, _, floor = trace(from, vector.create(0, 0, -5))
+        play_sound('hit', down, nil, floor)
+        local wall, _, _, other, _, steel =
+            player_trace(players()[1], vector.create(0, 1, 0), 9)
+        play_sound('hit', wall, 30, steel)
+        local _, _, _, me, none = trace(vector.create(0, -3, 1), vector.create(0, 3, 1))
+        local _, _, _, _, nowhere = trace(from, vector.create(5, 0, 1))
+        set(self, 'result', `{floor} {steel} {me ~= nil} {none} {nowhere}`)";
+    let mut world = world(&[("test.luau", &at_every_tick(code))]);
+    let map = b"isotope-map 1\nspawn at 0 0 0\nbox min -9 -9 -1 max 9 9 0 texture Floor_1\nbox min -9 2 0 max 9 3 4 texture steel";
+    let map = map_text::parse(map).unwrap();
+    game_server::create_entities(&mut world, &map);
+    let physics = (physics_classic::BACKEND.create)(&map);
+    world.set_physics(Rc::new(RefCell::new(physics)));
+    world.set_players(vec![player(1, [0.0; 3])]);
+    let id = world.create("test").unwrap();
+    world.step();
+    assert_eq!(world.get(id, "result"), Ok("Floor_1 steel true nil nil"));
+    let sounds = world.sounds().iter();
+    let sounds: Vec<_> = sounds.map(|s| (s.range(), s.material())).collect();
+    assert_eq!(sounds, [(22.0, Some("Floor_1")), (30.0, Some("steel"))]);
+}
+
 /// Sees the second player halfway, wherever anyone looks.
 struct Halfway;
 
@@ -1580,9 +1615,9 @@ impl Sight for Halfway {
 #[test]
 fn a_script_finds_whom_a_player_aims_at() {
     let code = "local me = players(vector.create(1, 0, 0))[1]
-        local place, surface, entity, other, part = player_trace(me, vector.create(5, 0, 0), 8)
+        local place, surface, entity, other, part, material = player_trace(me, vector.create(5, 0, 0), 8)
         set(self, 'result', if place
-            then `{place.x} {surface.x} {entity} {player_place(other).x} {part}`
+            then `{place.x} {surface.x} {entity} {player_place(other).x} {part} {material}`
             else 'nothing')";
     let mut world = world(&[("test.luau", &at_every_tick(code))]);
     // Where the second one is does not matter, only where they were seen.
@@ -1590,7 +1625,7 @@ fn a_script_finds_whom_a_player_aims_at() {
     let id = world.create("test").unwrap();
     world.set_sight(Some(Box::new(Halfway)));
     world.step();
-    assert_eq!(world.get(id, "result"), Ok("5 -1 nil 3 head"));
+    assert_eq!(world.get(id, "result"), Ok("5 -1 nil 3 head nil"));
     world.set_sight(None);
     world.step();
     assert_eq!(world.get(id, "result"), Ok("nothing"));

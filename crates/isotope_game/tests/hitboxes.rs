@@ -349,8 +349,8 @@ fn what_happens_in_animations_is_heard_once() {
             if tick % every == 0 {
                 let own = game.players[0].player().map(|player| player.position);
                 let steps = game.players[0].take_steps(game.now).into_iter();
-                let others = steps.filter(|(_, at)| Some(*at) != own);
-                all.extend(others.map(|(sound, _)| (tick, sound)));
+                let others = steps.filter(|step| Some(step.place) != own);
+                all.extend(others.map(|step| (tick, step.sound)));
             }
         }
         all

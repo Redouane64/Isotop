@@ -355,6 +355,7 @@ fn every_kind_of_file_is_read_as_the_game_reads_it() {
             2,
         ),
         ("materials/a.toml", material, "texture = 3", 1),
+        ("surfaces/metal.toml", "[sounds]", "\n[sound]", 2),
         (
             "scripts/a.luau",
             "entity_type(\"beacon\", \"Blinks\")",
@@ -393,7 +394,21 @@ fn every_kind_of_file_is_read_as_the_game_reads_it() {
         game.write("materials/c.toml", material)["warnings"],
         json!([])
     );
+    // So can the sound of a surface.
+    let made = game.write("surfaces/wood.toml", "[sounds]\nstep = 'creak'");
+    assert_eq!(
+        text(&made["warnings"][0], "file"),
+        "game/surfaces/wood.toml"
+    );
+    assert!(
+        text(&made["warnings"][0], "message").contains("sounds/creak.wav"),
+        "{made}"
+    );
     // Nothing can name these.
+    game.refused(
+        "write-file",
+        text_input("surfaces/soft wood.toml", "[sounds]"),
+    );
     game.refused("write-file", text_input("menus/A b.toml", MENU));
     game.refused("write-file", text_input("scripts/a.py", "print(1)"));
     let item = "function step(now) end";

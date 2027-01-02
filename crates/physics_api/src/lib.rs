@@ -151,6 +151,8 @@ pub struct Contact {
     pub normal: Vec3,
     /// The mover it belongs to, if it can move.
     pub mover: Option<usize>,
+    /// What is there, as in [`Touched::ground`]. `None` for models, and with a normal of zero.
+    pub texture: Option<usize>,
 }
 
 pub trait Physics {

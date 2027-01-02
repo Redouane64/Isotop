@@ -20,11 +20,14 @@ pub struct Sound {
     pub(crate) name: String,
     place: Vec3,
     pub(crate) range: f32,
+    material: Option<String>,
 }
 
 impl Sound {
     /// Bytes.
     pub const MAX_NAME: usize = 32;
+    /// Bytes, as maps allow.
+    pub const MAX_MATERIAL: usize = 64;
     /// In metres.
     pub const MAX_RANGE: f32 = 1000.0;
     /// On each axis. No shape gets further away from the middle of the map.
@@ -50,6 +53,23 @@ impl Sound {
             name: name.into(),
             place,
             range,
+            material: None,
+        })
+    }
+
+    /// The same where something hits this material, or a texture without one. What it is
+    /// made of can have another sound of its own. The name can come from a stranger.
+    pub fn on(self, material: &str) -> Result<Self, String> {
+        let allowed = |b: u8| b.is_ascii_alphanumeric() || b == b'_' || b == b'-';
+        if !(1..=Self::MAX_MATERIAL).contains(&material.len()) || !material.bytes().all(allowed) {
+            return Err(format!(
+                "the name of a material needs letters, digits, `-` and `_`, at most {}",
+                Self::MAX_MATERIAL
+            ));
+        }
+        Ok(Self {
+            material: Some(material.into()),
+            ..self
         })
     }
 
@@ -62,6 +82,11 @@ impl Sound {
 
     pub fn name(&self) -> &str {
         &self.name
+    }
+
+    /// What it is heard on, as a map calls it, if that matters.
+    pub fn material(&self) -> Option<&str> {
+        self.material.as_deref()
     }
 
     pub fn place(&self) -> Vec3 {

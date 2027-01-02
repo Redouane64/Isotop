@@ -171,7 +171,7 @@ fn heard(hidden: &[Range<u32>], shots: &[u32], lost: &[u32]) -> Vec<(u32, String
         }
         session.update(now, Command::default()).unwrap();
         let steps = session.take_steps(now).into_iter();
-        heard.extend(steps.map(|(name, place)| (tick, name, place)));
+        heard.extend(steps.map(|step| (tick, step.sound, step.place)));
     }
     heard
 }

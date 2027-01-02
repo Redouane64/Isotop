@@ -645,10 +645,11 @@ impl Classic {
                 met = Some(i);
             }
         }
-        let contact = hit.solid.map(|_| Contact {
+        let contact = hit.solid.map(|solid| Contact {
             share: hit.fraction,
             normal: hit.normal,
             mover: met,
+            texture: solid.texture(hit.normal),
         });
         (contact, hit.stuck)
     }
@@ -693,6 +694,7 @@ impl Classic {
                 share: 0.0,
                 normal: Vec3::ZERO,
                 mover: None,
+                texture: None,
             });
         }
         contact
@@ -1455,6 +1457,30 @@ mod tests {
         assert_eq!(ground(0.0, 0.0, 4.0, &[]), None);
         let other = PlayerState::at(Vec3::ZERO).bounds();
         assert_eq!(ground(0.0, 0.0, STANDING_HEIGHT, &[other]), None);
+    }
+
+    #[test]
+    fn a_line_tells_what_it_hits() {
+        let map = "isotope-map 1
+            spawn at 0 0 0
+            box min -10 -10 -1 max 10 10 0 texture floor
+            entity door name door
+            box min 2 -1 0 max 3 1 2 texture wood entity door";
+        let map = map_text::parse(map.as_bytes()).unwrap();
+        let mut world = Classic::new(&map);
+        let hit = |world: &Classic, from: Vec3, by| {
+            let texture = world.trace(from, by)?.texture?;
+            Some(map.textures[texture].clone())
+        };
+        let eye = Vec3::new(0.0, 0.0, 1.0);
+        let (ahead, down) = (Vec3::X * 5.0, Vec3::NEG_Z * 5.0);
+        assert_eq!(hit(&world, eye, ahead).as_deref(), Some("wood"));
+        assert_eq!(hit(&world, eye, down).as_deref(), Some("floor"));
+        assert_eq!(hit(&world, eye, -ahead), None);
+        world.place_mover(0, (Vec3::Y * 5.0).into());
+        assert_eq!(hit(&world, eye, ahead), None);
+        let model = with_model("box");
+        assert_eq!(model.trace(eye.with_z(0.2), ahead).unwrap().texture, None);
     }
 
     /// A box of 0.4 metres on each side at 3 0 0, as a model of a map.

@@ -435,6 +435,9 @@ fn assets_are_listed_with_where_they_come_from_and_whether_they_are_used() {
     let animations = "[moves.run]\nevents = [{ at = 0, sound = \"steps\" }]\n";
     write(&agent, "game/models/player.animations.toml", animations);
     write(&agent, "game/sounds/chime.wav", "never read here");
+    write(&agent, "game/sounds/clang.wav", "never read here");
+    let surface = "[sounds]\nhit = \"clang\"\nstep = \"creak\"\n";
+    write(&agent, "game/surfaces/wood.toml", surface);
     write(
         &agent,
         "game/models/player.glb",
@@ -472,12 +475,16 @@ fn assets_are_listed_with_where_they_come_from_and_whether_they_are_used() {
     assert_eq!(found("sound", "button"), own("sounds/button.wav", true));
     // A marker of the model.
     assert_eq!(found("sound", "chime"), own("sounds/chime.wav", true));
+    // Only a surface names it.
+    assert_eq!(found("sound", "clang"), own("sounds/clang.wav", true));
     assert_eq!(found("sound", "hum"), own("sounds/hum.wav", false));
     assert_eq!(all["count"], all["assets"].as_array().unwrap().len());
     assert!(!all.to_string().contains("notes"), "{all}");
 
     let missing = json!([
         { "kind": "music", "file": "music/Theme.ogg", "used_by": "maps/start.map", "line": 8 },
+        { "kind": "sound", "file": "sounds/creak.wav",
+          "used_by": "surfaces/wood.toml", "line": null },
         { "kind": "sound", "file": "sounds/steps.wav",
           "used_by": "models/player.animations.toml", "line": null },
         { "kind": "texture", "file": "textures/frost.png",
@@ -502,7 +509,7 @@ fn assets_are_listed_with_where_they_come_from_and_whether_they_are_used() {
         write(&agent, &format!("game/sounds/{i}.wav"), "");
     }
     let many = list(&["--kind", "sound"]);
-    assert_eq!(many["count"], 1006);
+    assert_eq!(many["count"], 1007);
     assert_eq!(many["assets"].as_array().unwrap().len(), 1000);
     let (code, error) = agent.json(&["list-assets", "--folder", "gone"]);
     assert_eq!((code, &error["error"]), (1, &json!("failed")), "{error}");

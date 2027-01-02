@@ -7,7 +7,7 @@
 use std::collections::BTreeSet;
 
 use animations::{AnimationSet, Look, PLAYER_MODEL};
-use assets::{Asset, Assets, Material, Name, Source};
+use assets::{Asset, Assets, Material, Name, Source, Surface};
 use audio_api::MusicFormats;
 use commands::Error;
 use content::{Maps, OWN_TEXTURES};
@@ -46,6 +46,7 @@ pub fn find_uses(project: Project) -> Result<Uses, Error> {
         }
     };
     let materials = files_in("materials", ".toml");
+    let surfaces = files_in("surfaces", ".toml");
     let controls = files_in("controls", ".toml");
     let animations = files_in("models", ".animations.toml");
     let map_names = project.map_names();
@@ -80,8 +81,22 @@ pub fn find_uses(project: Project) -> Result<Uses, Error> {
         match material.problem() {
             Some(error) => uses.mistakes.push(mistake_in(&file, error)),
             None => {
-                let texture = &material.get().texture;
-                uses.add(&file, None, format!("textures/{texture}.png"));
+                let material = material.get();
+                uses.add(&file, None, format!("textures/{}.png", material.texture));
+                if let Some(surface) = &material.surface {
+                    uses.add(&file, None, format!("surfaces/{surface}.toml"));
+                }
+            }
+        }
+    }
+    for file in surfaces {
+        let surface = assets.load::<Surface>(&file);
+        match surface.problem() {
+            Some(error) => uses.mistakes.push(mistake_in(&file, error)),
+            None => {
+                for sound in surface.get().sounds.values() {
+                    uses.add(&file, None, format!("sounds/{sound}.wav"));
+                }
             }
         }
     }
@@ -123,11 +138,16 @@ pub fn find_uses(project: Project) -> Result<Uses, Error> {
     Ok(uses)
 }
 
-/// Materials whose texture is missing. `list-assets` finds them by itself.
-pub fn without_texture(project: &Project, uses: &Uses) -> Vec<project::Error> {
+/// Materials whose texture is missing, and surfaces whose sounds are. `list-assets` finds
+/// them by itself.
+pub fn without_file(project: &Project, uses: &Uses) -> Vec<project::Error> {
     let own = OWN_TEXTURES.map(|name| format!("textures/{name}.png"));
     let uses = uses.uses.iter();
-    let named = uses.filter(|found| found.file.starts_with("materials/"));
+    let named = uses.filter(|found| {
+        // Most surfaces need no file.
+        let needs = |from, to| found.file.starts_with(from) && found.name.starts_with(to);
+        needs("materials/", "textures/") || needs("surfaces/", "sounds/")
+    });
     let missing =
         named.filter(|found| !own.contains(&found.name) && !has_file(project, &found.name));
     let mistake = |found: &project::Use| project::Error {
@@ -275,6 +295,11 @@ fn in_lines(uses: &mut Uses, assets: &Assets, file: &str, map: &Map) {
         // A material hides a texture with the same name.
         if assets.read(&material, Material::MAX_FILE_BYTES) == Err(assets::Error::Missing) {
             uses.add(file, line, format!("textures/{texture}.png"));
+            // The engine's own say what they are made of without a file.
+            let surface = content::material(assets, texture).get().surface.clone();
+            if let Some(surface) = surface {
+                uses.add(file, line, format!("surfaces/{surface}.toml"));
+            }
         }
         uses.add(file, line, material);
     };
