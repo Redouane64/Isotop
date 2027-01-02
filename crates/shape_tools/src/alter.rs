@@ -167,7 +167,7 @@ pub fn cut(
 }
 
 /// What lines say after the entity on this line got another name, by their numbers. Its
-/// shapes, models and lights follow, and so do links to it, if nothing else has the old name.
+/// shapes, models, marks and lights follow, and so do links to it, if nothing else has the old name.
 pub fn renamed(
     (map, text): (&Map, &str),
     line: usize,

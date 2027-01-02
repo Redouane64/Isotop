@@ -120,6 +120,14 @@ impl Opened {
         let lights = map.lights.iter();
         let lights: HashMap<_, _> = lights.filter_map(|l| Some((l.line?, l.entity?))).collect();
 
+        let sprites = map.sprites.iter();
+        let sprites = sprites.filter_map(|s| Some((s.line?, (s.bounds(), None))));
+        let marks = map.marks.iter().filter_map(|mark| {
+            let owner = mark.mover.map(|mover| map.movers[mover].entity);
+            Some((mark.line?, (mark.bounds(), owner)))
+        });
+        let pictures: HashMap<_, _> = sprites.chain(marks).collect();
+
         let lines = self.text.lines().enumerate();
         let lines = lines.filter_map(|(i, text)| Some((i + 1, text, kind(text)?)));
         let thing = |(line, text, kind)| {
@@ -135,6 +143,8 @@ impl Opened {
                 owner = model.mover.map(|mover| map.movers[mover].entity);
             }
             owner = owner.or_else(|| lights.get(&line).copied());
+            let picture = pictures.get(&line).copied();
+            owner = owner.or_else(|| picture?.1);
             let volume = volumes.get(&line).copied();
             owner = owner.or_else(|| {
                 let volume = volume?;
@@ -149,6 +159,7 @@ impl Opened {
                 .reduce(around)
                 .or_else(|| map.mover_bounds(mover?))
                 .or(bounds)
+                .or_else(|| picture.map(|(bounds, _)| bounds))
                 .or_else(|| volume.map(|volume| (volume.min, volume.max)))
                 .or_else(|| bounds_of_lights(map, entity?))
                 .or_else(|| place(&map.entities[entity?]))
@@ -210,7 +221,7 @@ pub struct Thing<'a> {
     pub kind: &'a str,
     /// The entity that it is, as an index into `Map::entities`.
     pub entity: Option<usize>,
-    /// The entity that the shape, model or light belongs to.
+    /// The entity that the shape, model, mark or light belongs to.
     pub owner: Option<usize>,
     /// One line can make several. For an entity, those of all its shapes. For a model,
     /// what players bump into.
@@ -236,8 +247,8 @@ pub struct WhichMap {
 struct ListThings {
     #[serde(flatten)]
     which: WhichMap,
-    /// Only this kind: the first word of a line, such as box, model, light, spawn,
-    /// water or entity, or shape for every solid shape.
+    /// Only this kind: the first word of a line, such as box, model, light, sprite,
+    /// mark, spawn, water or entity, or shape for every solid shape.
     #[serde(default)]
     kind: Option<String>,
     /// Only entities of this type, such as door.
@@ -257,7 +268,7 @@ struct ListThings {
     /// only touches it doesn't count.
     #[serde(default)]
     inside: Option<Space>,
-    /// Only the shapes, models, lights and forces of the entity with this name.
+    /// Only the shapes, models, marks, lights and forces of the entity with this name.
     #[serde(default)]
     belongs_to: Option<String>,
     /// Also says what counts for all that the lines don't say.
@@ -312,7 +323,7 @@ pub struct Brief {
     /// The name of an entity.
     #[serde(skip_serializing_if = "Option::is_none")]
     name: Option<String>,
-    /// The entity that the shape, model, light or force belongs to. All but lights
+    /// The entity that the shape, model, mark, light or force belongs to. All but lights
     /// move with it, and are here where the map puts them. Lights are only switched by it, and
     /// so are water and forces with `switch` alone.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -359,7 +370,7 @@ struct Listed {
     /// How large bounds is along x, y and z.
     #[serde(skip_serializing_if = "Option::is_none")]
     size: Option<[f64; 3]>,
-    /// The lines of the shapes, models, lights and forces of an entity, and of the forces and
+    /// The lines of the shapes, models, marks, lights and forces of an entity, and of the forces and
     /// the water that it switches.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     shapes: Vec<usize>,
@@ -507,6 +518,7 @@ impl<'a> Lister<'a> {
         for (i, mover) in map.movers.iter().enumerate() {
             let lines = mover.brushes.iter().map(|brush| brush.line);
             let lines = lines.chain(map.models_of(i).map(|model| model.line));
+            let lines = lines.chain(map.marks_of(i).map(|mark| mark.line));
             shapes
                 .entry(mover.entity)
                 .or_default()

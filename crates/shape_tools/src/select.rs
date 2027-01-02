@@ -22,7 +22,7 @@ use editor_api::{
     RibbonButton, Tool, drop_down, marks, path_lines, rows,
 };
 use glam::Vec3;
-use map_api::{MAX_COORDINATE, Map, PlacedModel};
+use map_api::{MAX_COORDINATE, Map, PlacedModel, Sprite};
 use paths::Path;
 use serde_json::json;
 use std::cell::RefCell;
@@ -67,7 +67,8 @@ const NOTHING: &str = "Nothing is there that can be selected. Click a shape, a m
 const AROUND: f32 = 0.2;
 
 /// The edges of a shape and of its box, which is what can be dragged to resize it.
-/// A model gets the box around it, turned with it, and a mark a small box.
+/// A model gets the box around it, turned with it, a picture the upright box around it, and
+/// a mark of something that players can't see a small box.
 pub fn outline<'a>(
     map: &'a Map,
     (line, text): (usize, &str),
@@ -78,6 +79,10 @@ pub fn outline<'a>(
     let models = models.flat_map(|around| edges(&around).collect::<Vec<_>>());
     let sides = ShapeLine::new(text).and_then(|shape| shape.bounds());
     let sides = sides.into_iter().flat_map(box_edges);
+    let sprites = map.sprites.iter().filter(move |s| s.line == Some(line));
+    let pictures = map.marks.iter().filter(move |m| m.line == Some(line));
+    let pictures = pictures.map(map_api::Mark::bounds);
+    let pictures = pictures.chain(sprites.map(Sprite::bounds));
     let marks = marks(map).into_iter();
     let marks = marks.filter(move |mark| mark.line == Some(line));
     let around = marks.flat_map(|mark| {
@@ -90,6 +95,7 @@ pub fn outline<'a>(
     same.flat_map(edges)
         .chain(models)
         .chain(sides)
+        .chain(pictures.flat_map(box_edges))
         .chain(around)
 }
 
@@ -641,7 +647,7 @@ const KINDS: [(GizmoKind, Icon, &str, &str); 3] = [
 ];
 
 fn is_shape_or_model(shape: &ShapeLine) -> bool {
-    !["light", "spawn", "entity"].contains(&shape.kind)
+    !["light", "sprite", "mark", "spawn", "entity"].contains(&shape.kind)
 }
 
 /// What the title of its buttons says about a line, such as "door, line 7".

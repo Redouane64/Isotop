@@ -286,6 +286,37 @@ fn lights_go_with_the_entity_that_switches_them() {
 }
 
 #[test]
+fn marks_go_with_their_entity() {
+    let game = Game::new("marks");
+    let map = "isotope-map 1\nspawn at 0 0 0\nentity door  name hall\n\
+        box min 4 -0.5 0  max 4.2 0.5 2  texture metal  entity hall\n\
+        mark arrow  at 4 0 1.5  facing -1 0 0  entity hall # sign\n\
+        sprite glow  at 1 2 3\nbox min -9 -9 -1  max 9 9 0  texture tiles\n";
+    let after = |steps: Value| {
+        game.write(map);
+        game.done("change-things", json!({ "steps": steps }));
+        game.text()
+    };
+    let lines = |text: &str| text.lines().skip(2).map(String::from).collect::<Vec<_>>();
+    let moved = after(json!([{ "names": ["hall"], "move": [0, 0, 1] }]));
+    let expected = [
+        "entity door  name hall",
+        "box min 4 -0.5 1  max 4.2 0.5 3  texture metal  entity hall",
+        "mark arrow  at 4 0 2.5  facing -1 0 0  entity hall # sign",
+        "sprite glow  at 1 2 3",
+        "box min -9 -9 -1  max 9 9 0  texture tiles",
+    ];
+    assert_eq!(lines(&moved), expected);
+    let copied = after(json!([{ "names": ["hall"], "copy": { "by": [0, 3, 0] } }]));
+    let copy = "mark arrow  at 4 3 1.5  facing -1 0 0  entity hall-2";
+    assert!(copied.contains(copy), "{copied}");
+    let renamed = after(json!([{ "names": ["hall"], "set": { "name": "gate" } }]));
+    assert!(renamed.contains("0  entity gate # sign"), "{renamed}");
+    let deleted = after(json!([{ "names": ["hall"], "delete": true }]));
+    assert_eq!(lines(&deleted), expected[3..]);
+}
+
+#[test]
 fn a_shape_becomes_unseen_and_seen_again_and_still_stops_players() {
     let game = Game::new("unseen");
     let walk = || {

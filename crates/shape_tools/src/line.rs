@@ -22,7 +22,7 @@ pub enum Name {
 }
 
 /// What has one word after it, and matters to a tool.
-const VALUES: [&str; 18] = [
+const VALUES: [&str; 20] = [
     "turn",
     "pitch",
     "roll",
@@ -41,6 +41,8 @@ const VALUES: [&str; 18] = [
     "cone",
     "thickness",
     "scale",
+    "size",
+    "height",
 ];
 
 /// What follows a path. Its points are seen from there, so they stay when it moves.
@@ -75,7 +77,8 @@ pub struct ShapeLine<'a> {
     fits: Vec<Range<usize>>,
     /// Both numbers after each `shift`.
     shifts: Vec<[Range<usize>; 2]>,
-    /// The three numbers after each `current`, `push`, `throw` and `carry`.
+    /// The three numbers after each `current`, `push`, `throw` and `carry`, and after the
+    /// `facing` of a mark.
     ways: Vec<[Range<usize>; 3]>,
     /// The same for the value of each property of an entity.
     properties: Vec<Range<usize>>,
@@ -156,9 +159,9 @@ impl<'a> ShapeLine<'a> {
             });
         }
         let follows = FOLLOWERS.contains(&kind);
-        // The name of a model or path can be any word, also `at`.
+        // The name of a model, picture or path can be any word, also `at`.
         let name = match kind {
-            "model" | "path" => Some(words.next()?),
+            "model" | "sprite" | "mark" | "path" => Some(words.next()?),
             _ if follows => Some(words.next()?),
             _ => None,
         };
@@ -221,6 +224,9 @@ impl<'a> ShapeLine<'a> {
                         "current" | "push" | "throw" | "carry" => {
                             ways.push([words.next()?, words.next()?, words.next()?]);
                         }
+                        "facing" if kind == "mark" => {
+                            ways.push([words.next()?, words.next()?, words.next()?]);
+                        }
                         _ if VALUES.contains(&other) => values.push((other, words.next()?)),
                         _ => {}
                     }
@@ -243,7 +249,7 @@ impl<'a> ShapeLine<'a> {
             values,
             texture,
             sides,
-            path: name.filter(|_| kind != "model"),
+            path: name.filter(|_| follows || kind == "path"),
             lefts,
             ups,
             owners,
@@ -320,7 +326,7 @@ impl<'a> ShapeLine<'a> {
         Some(*point)
     }
 
-    /// Where a light, a player start or the origin of a model is.
+    /// Where a light, a player start, a sprite, a mark or the origin of a model is.
     pub fn at(&self) -> Option<DVec3> {
         self.point(Name::At)
     }
@@ -646,6 +652,19 @@ impl<'a> ShapeLine<'a> {
     /// Where the numbers are written that say where water or a force moves things.
     pub fn ways(&self) -> &[[Range<usize>; 3]] {
         &self.ways
+    }
+
+    /// Which way a mark looks. It can have any length.
+    pub fn facing(&self) -> Option<DVec3> {
+        let way = self.ways.last().filter(|_| self.kind == "mark")?;
+        let [x, y, z] = way.clone().map(|place| self.text[place].parse().ok());
+        Some(DVec3::new(x?, y?, z?))
+    }
+
+    /// Lets a mark look another way.
+    pub fn with_facing(&self, new: DVec3) -> Vec<Edit> {
+        let way = self.ways.last().zip(self.facing());
+        way.map_or(Vec::new(), |(places, old)| other_numbers(places, old, new))
     }
 
     /// Calls each side that has something of its own by another name.

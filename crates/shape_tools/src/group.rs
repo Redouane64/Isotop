@@ -9,7 +9,7 @@ use crate::line::{ShapeLine, without_comment};
 use crate::path::with_followers;
 use editor_api::marks;
 use glam::Vec3;
-use map_api::{Brush, Entity, Format, Map, MapError, PlacedModel};
+use map_api::{Brush, Entity, Format, Map, MapError, Mark, PlacedModel, Sprite};
 use std::collections::{BTreeSet, HashMap, HashSet};
 use world::{EntityTypes, Meaning, Role, Value};
 
@@ -22,8 +22,8 @@ const MAX_PATH_BASE: usize = 56;
 /// The middle of a group is at a multiple of this, in metres, like what is placed.
 const GRID: f32 = 0.25;
 
-/// Shapes, models, water, ladders, forces, lights, player starts, paths and entities, around the
-/// point 0 0 0.
+/// Shapes, models, water, ladders, forces, lights, sprites, marks, player starts, paths and
+/// entities, around the point 0 0 0.
 pub struct Group {
     map: Map,
     text: String,
@@ -32,7 +32,7 @@ pub struct Group {
 }
 
 impl Group {
-    /// Makes the file of a group from these lines of a map. Shapes, models, lights and
+    /// Makes the file of a group from these lines of a map. Shapes, models, marks, lights and
     /// forces bring their entities, what follows a path brings the path, also an entity such as a train, and a
     /// path what follows it.
     pub fn save(
@@ -354,7 +354,7 @@ pub fn switched(map: &Map) -> impl Iterator<Item = (Option<usize>, &Entity)> {
     volumes.filter_map(|volume| Some((volume.line, &map.entities[volume.switch?])))
 }
 
-/// The line of every shape, model, light and force that belongs to an entity, and that entity.
+/// The line of every shape, model, mark, light and force that belongs to an entity, and that entity.
 pub fn parts(map: &Map) -> impl Iterator<Item = (Option<usize>, &Entity)> {
     let shapes = map.movers.iter().flat_map(|mover| {
         let entity = &map.entities[mover.entity];
@@ -364,13 +364,18 @@ pub fn parts(map: &Map) -> impl Iterator<Item = (Option<usize>, &Entity)> {
         let mover = &map.movers[model.mover?];
         Some((model.line, &map.entities[mover.entity]))
     });
+    let marks = map.marks.iter().filter_map(|mark| {
+        let mover = &map.movers[mark.mover?];
+        Some((mark.line, &map.entities[mover.entity]))
+    });
     let lights = map.lights.iter();
     let lights = lights.filter_map(|light| Some((light.line, &map.entities[light.entity?])));
     let forces = map.volumes.iter().filter_map(|force| {
         let mover = &map.movers[force.mover?];
         Some((force.line, &map.entities[mover.entity]))
     });
-    shapes.chain(models).chain(lights).chain(forces)
+    let all = shapes.chain(models).chain(marks);
+    all.chain(lights).chain(forces)
 }
 
 /// The box around all that these lines make. Of a model whose file nobody has loaded, it
@@ -387,6 +392,10 @@ pub fn bounds(map: &Map, lines: &BTreeSet<usize>) -> Option<(Vec3, Vec3)> {
     let all = all.chain(points);
     let models = map.models.iter().filter(|m| is_on(m.line, lines));
     let all = all.chain(volumes).chain(models.map(PlacedModel::bounds));
+    let sprites = map.sprites.iter().filter(|s| is_on(s.line, lines));
+    let on_surfaces = map.marks.iter().filter(|m| is_on(m.line, lines));
+    let all = all.chain(sprites.map(Sprite::bounds));
+    let all = all.chain(on_surfaces.map(Mark::bounds));
     all.reduce(|a, b| (a.0.min(b.0), a.1.max(b.1)))
 }
 
@@ -399,7 +408,10 @@ pub fn members(map: &Map) -> HashSet<usize> {
     let entities = map.entities.iter().map(|entity| entity.line);
     let models = map.models.iter().map(|model| model.line);
     let paths = map.paths.iter().map(|path| path.line);
+    let sprites = map.sprites.iter().map(|sprite| sprite.line);
+    let marks = map.marks.iter().map(|mark| mark.line);
     let all = shapes.chain(models).chain(volumes).chain(lights);
+    let all = all.chain(sprites).chain(marks);
     let all = all.chain(spawns).chain(paths).chain(entities);
     all.flatten().collect()
 }
@@ -418,8 +430,8 @@ fn is_empty(line: &str) -> bool {
 
 fn not_a_member(line: usize) -> MapError {
     let message = "this line can't be in a group";
-    let fix = "use only shapes, models, water, ladders, forces, lights, player starts, paths and \
-               entities";
+    let fix = "use only shapes, models, water, ladders, forces, lights, sprites, marks, player \
+               starts, paths and entities";
     mistake(Some(line), message, Some(fix))
 }
 
@@ -660,6 +672,40 @@ mod tests {
         assert_eq!(placed, expected);
         let both = map(&(text.to_owned() + &placed.join("\n")));
         assert_eq!(both.models[2].mover, Some(1));
+    }
+
+    #[test]
+    fn sprites_and_marks_can_be_in_a_group() {
+        let text = "isotope-map 1\nspawn at 9 9 0\nentity door name hall\n\
+            box min 2 2 1 max 4 3 3 texture a entity hall\n\
+            mark at at 3 2 2 facing 0 -1 0 size 0.5 entity hall # sign\n\
+            sprite glow at 3 2 4 size 1 height 2\nmark stain at 3 1 1 facing 0 0 1 size 2\n";
+        // The mark brings its door, but not the box.
+        let save =
+            |lines: &[usize]| Group::save(lines, &map(text), text, map_text::FORMAT, &types());
+        assert!(save(&[5]).unwrap().contains("entity door name hall\n"));
+        let file = save(&[4, 5, 6, 7]).unwrap();
+        // From 2 0 1 to 4 3 5: the stain reaches furthest to the south, and the glow up.
+        let expected = "isotope-group 1\nentity door name hall\n\
+            box min -1 0.5 0 max 1 1.5 2 texture a entity hall\n\
+            mark at at 0 0.5 1 facing 0 -1 0 size 0.5 entity hall # sign\n\
+            sprite glow at 0 0.5 3 size 1 height 2\nmark stain at 0 -0.5 0 facing 0 0 1 size 2\n";
+        assert_eq!(file, expected);
+        let placed = read(&file).unwrap();
+        let placed = placed.placed(Vec3::new(3.0, 1.5, 2.0), &map(text), &types());
+        let expected = [
+            "entity door name hall-2",
+            "box min 2 2 2 max 4 3 4 texture a entity hall-2",
+            "mark at at 3 2 3 facing 0 -1 0 size 0.5 entity hall-2 # sign",
+            "sprite glow at 3 2 5 size 1 height 2",
+            "mark stain at 3 1 2 facing 0 0 1 size 2",
+        ];
+        assert_eq!(placed, expected);
+        let both = map(&(text.to_owned() + &placed.join("\n")));
+        assert_eq!(both.marks[2].mover, Some(1));
+        let lines = BTreeSet::from([6]);
+        let size = bounds(&map(text), &lines).map(|(min, max)| max - min);
+        assert_eq!(size, Some(Vec3::new(1.0, 1.0, 2.0)));
     }
 
     #[test]

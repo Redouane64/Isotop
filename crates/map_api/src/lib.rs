@@ -41,6 +41,9 @@ pub const MAX_GRAVITY: f32 = 5.0;
 pub const MAX_PATHS: usize = 256;
 pub const MAX_SPRITES: usize = 2048;
 pub const MAX_MARKS: usize = 2048;
+/// How wide and tall a sprite or mark can be, in metres.
+pub const MIN_PICTURE: f32 = 0.05;
+pub const MAX_PICTURE: f32 = 100.0;
 /// Of all paths together.
 pub const MAX_PATH_POINTS: usize = 4096;
 /// For each entity.
@@ -126,6 +129,14 @@ pub struct Sprite {
     pub line: Option<usize>,
 }
 
+impl Sprite {
+    /// The smallest upright box around it, from wherever people on the ground look at it.
+    pub fn bounds(&self) -> (Vec3, Vec3) {
+        let half = Vec3::new(self.width, self.width, self.height) / 2.0;
+        (self.position - half, self.position + half)
+    }
+}
+
 /// A fixed flat picture placed on a surface in a map, such as a sign or stain.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Mark {
@@ -139,6 +150,27 @@ pub struct Mark {
     /// Index into `Map::movers`, if it moves with an entity.
     pub mover: Option<usize>,
     pub line: Option<usize>,
+}
+
+impl Mark {
+    /// Where the right side and the top of a mark point that looks along `normal`, and is
+    /// turned by so many degrees. Each is 1 long.
+    pub fn axes(normal: DVec3, turn: f64) -> (DVec3, DVec3) {
+        let normal = normal.normalize();
+        let is_steep = normal.z.abs() as f32 >= 0.99;
+        let reference = if is_steep { DVec3::X } else { DVec3::Z };
+        let right = reference.cross(normal).normalize();
+        let up = normal.cross(right);
+        let (sin, cos) = turn.to_radians().sin_cos();
+        (right * cos + up * sin, up * cos - right * sin)
+    }
+
+    /// The smallest upright box around it. It is flat.
+    pub fn bounds(&self) -> (Vec3, Vec3) {
+        let (right, up) = Self::axes(self.normal.as_dvec3(), self.turn.into());
+        let half = (right.abs() + up.abs()).as_vec3() * self.size / 2.0;
+        (self.position - half, self.position + half)
+    }
 }
 
 /// What a player sees of the sky. Whatever is missing follows from `Map::sky`.

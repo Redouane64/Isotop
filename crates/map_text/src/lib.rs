@@ -572,8 +572,8 @@ fn read_sprite(
     while let Some(name) = known.next(words)? {
         match name {
             "at" => position = Some(words.point("at")?),
-            "size" => size = words.number("size", 0.05, 100.0)?,
-            "height" => height = Some(words.number("height", 0.05, 100.0)?),
+            "size" => size = words.number("size", MIN_PICTURE, MAX_PICTURE)?,
+            "height" => height = Some(words.number("height", MIN_PICTURE, MAX_PICTURE)?),
             "color" => {
                 let rgb = words.vector("color", 0.0, 255.0)?;
                 color = rgb.to_array().map(|c| c.round() as u8);
@@ -620,7 +620,7 @@ fn read_mark(
         match name {
             "at" => position = Some(words.point("at")?),
             "facing" => facing = Some(words.vector("facing", -1.0, 1.0)?),
-            "size" => size = words.number("size", 0.05, 100.0)?,
+            "size" => size = words.number("size", MIN_PICTURE, MAX_PICTURE)?,
             "turn" => turn = shapes::angle(words, "turn")?,
             "entity" => entity = Some(words.text("the name of the entity")?),
             _ => return Err(known.unknown(name)),
