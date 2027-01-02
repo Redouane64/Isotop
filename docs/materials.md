@@ -9,7 +9,7 @@ A material says how a surface looks and what it is made of. It is a text file in
 
 A map uses it by its name: `water min 0 0 -1 max 4 4 0 texture water`, or `box` for something solid.
 
-If there is no material with that name, the map shows the picture with that name as it is. So a texture needs a material only if something about it is special. The engine's own `water` is the only one that is see-through without a material. This file replaces it.
+If there is no material with that name, the map shows the picture with that name as it is. So a texture needs a material only if something about it is special. The engine's own `water` is the only one that is see-through without a material. This file replaces it. A picture `textures/water.png` alone replaces it too. It is then a picture like any other: not see-through, with no `surface`, and a box of it keeps light out.
 
 ## Settings
 

@@ -229,6 +229,30 @@ fn pictures_have_the_size_that_was_asked_for() {
 }
 
 #[test]
+fn the_pictures_of_a_call_are_bounded_together() {
+    let (_agent, mcp) = game("shots-total");
+    let also = |count: usize| vec![json!({ "after": 0, "facing": 90 }); count];
+
+    // One picture can be as large as the sides allow, but not two.
+    let input = json!({ "folder": "game", "size": [4096, 4096], "also": also(1) });
+    let error = mcp.refused("screenshot", input).to_string();
+    assert!(error.contains("size"), "{error}");
+    assert!(error.contains("2 pictures of 4096 x 4096"), "{error}");
+    let input = json!({ "folder": "game", "size": [2049, 2048], "also": also(3) });
+    let error = mcp.refused("screenshot", input).to_string();
+    assert!(error.contains("so 3 of this size"), "{error}");
+
+    // Exactly the bound is allowed, and so is the usual size with every picture.
+    let input =
+        json!({ "folder": "game", "size": [4096, 1024], "also": also(3), "quality": "preview" });
+    assert_eq!(mcp.pictures("screenshot", input).1.len(), 4);
+    let input = json!({ "folder": "game", "also": also(8), "quality": "preview" });
+    let (_, pictures) = mcp.pictures("screenshot", input);
+    assert_eq!(pictures.len(), 9);
+    assert!(pictures.iter().all(|(_, p)| p.size == [1280, 720]));
+}
+
+#[test]
 fn every_picture_of_a_call_has_a_name_of_its_own() {
     let (agent, mcp) = game("shots-names");
     let also = json!([

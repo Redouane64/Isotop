@@ -501,7 +501,7 @@ The result then has this too, shortened:
 - While a script lets the player [see from elsewhere](scripts.md#let-players-control-something), such as through a camera on a wall, a picture without a `position` is from there. It looks where the moves do, whatever `--facing` and `--pitch` say.
 - `--camera follow` shows the player with one of the [cameras](projects.md#project-settings) of the game, whichever the project allows, and with the crosshair. Then `facing` and `pitch` are where the player looks.
 - `--menu pause` shows the picture with that [menu](menus.md) of the project open over the game, with the players and messages of the game. Each picture of `--also` can have a `menu` of its own.
-- `--size '[640, 360]'` is the width and height of every picture in pixels, from 100 to 4096. They are 1280 and 720 unless given.
+- `--size '[640, 360]'` is the width and height of every picture in pixels, from 100 to 4096. They are 1280 and 720 unless given. All pictures of a call together can have at most 4096 x 4096 pixels, so a call with `--also` needs a smaller size: nine pictures can be up to 1864 x 1864.
 - `--output` makes the folders inside the project that are missing, such as `my-game/shots/today/door.png`. It never makes a folder beside the projects.
 - Two pictures can't have the same name, also if only capital and small letters differ.
 - [Agents](agents.md) get every picture with the answer, so they can leave out `output`, and then no file is saved. Such a picture is called `picture`, or `also[0].picture` for the first of `also`. This also works for `screenshot-menu` and `screenshot-model`. On the command line, `--output` is needed.
