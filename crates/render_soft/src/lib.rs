@@ -265,6 +265,9 @@ struct Paint<'a> {
     albedo: &'a Texture,
     light: Light<'a>,
     transparency: Transparency,
+    blend: Blend,
+    /// Multiplies the alpha of the albedo (used by `Material::Mark`).
+    alpha: f32,
     /// Whether the corners have colors that are not all white.
     has_colors: bool,
     both_sides: bool,
@@ -304,6 +307,10 @@ enum Light<'a> {
         color: Vec4,
         glow: Vec3,
         glow_map: Option<&'a Texture>,
+    },
+    Sprite {
+        color: Vec4,
+        brightness: f32,
     },
 }
 
@@ -392,9 +399,12 @@ impl Raster<'_> {
                 let (right, down) = (uv_right - uv * w_right, uv_down - uv * w_down);
                 let [uv, right, down] = paint.place(uv, right / sum, down / sum);
                 let mut color = paint.albedo.sample(uv, right, down);
-                if let Light::Model { color: by, .. } = paint.light {
+                if let Light::Model { color: by, .. } | Light::Sprite { color: by, .. } =
+                    paint.light
+                {
                     color *= by;
                 }
+                color.w *= paint.alpha;
                 if paint.has_colors {
                     let sum_of = tri[0].color * w[0] + tri[1].color * w[1] + tri[2].color * w[2];
                     color *= sum_of / sum;
@@ -403,52 +413,68 @@ impl Raster<'_> {
                     continue;
                 }
                 let mut rgb = color.truncate();
-                let light = match paint.light {
-                    Light::Full => Vec3::ONE,
-                    Light::Map {
-                        lightmap,
-                        tint,
-                        glow,
-                    } => {
-                        let light = lightmap.sample(mix(|c| c.light_uv), Vec2::ZERO, Vec2::ZERO);
-                        light.truncate() * MAX_LIGHT * tint + glow
-                    }
-                    Light::Model { light, .. } => {
-                        let faces = mix(|c| c.light_uv).x;
-                        light.shadow + light.direct * faces * faces
-                    }
-                };
-                let light = match &paint.lights[..] {
-                    [] => light,
-                    lights => {
-                        let mix = |f: fn(&Corner) -> Vec3| {
-                            (f(&tri[0]) * w[0] + f(&tri[1]) * w[1] + f(&tri[2]) * w[2]) / sum
-                        };
-                        let (place, normal) = (mix(|c| c.place), mix(|c| c.normal));
-                        let normal = normal.normalize_or_zero();
-                        let shine =
-                            |light: &render_api::Light| light.color * light.at(place, normal);
-                        let more: Vec3 = lights.iter().map(shine).sum();
-                        (light * light + more).map(f32::sqrt)
-                    }
-                };
-                let glow = match paint.light {
-                    Light::Model {
-                        glow,
-                        glow_map: Some(map),
-                        ..
-                    } => glow * map.sample(uv, right, down).truncate(),
-                    Light::Model { glow, .. } => glow,
-                    _ => Vec3::ZERO,
-                };
-                rgb = (rgb * light + glow).min(Vec3::ONE);
+                if let Light::Sprite { brightness, .. } = paint.light {
+                    rgb = (rgb * brightness).min(Vec3::ONE);
+                } else {
+                    let light = match paint.light {
+                        Light::Full | Light::Sprite { .. } => Vec3::ONE,
+                        Light::Map {
+                            lightmap,
+                            tint,
+                            glow,
+                        } => {
+                            let light =
+                                lightmap.sample(mix(|c| c.light_uv), Vec2::ZERO, Vec2::ZERO);
+                            light.truncate() * MAX_LIGHT * tint + glow
+                        }
+                        Light::Model { light, .. } => {
+                            let faces = mix(|c| c.light_uv).x;
+                            light.shadow + light.direct * faces * faces
+                        }
+                    };
+                    let light = match &paint.lights[..] {
+                        [] => light,
+                        lights => {
+                            let mix = |f: fn(&Corner) -> Vec3| {
+                                (f(&tri[0]) * w[0] + f(&tri[1]) * w[1] + f(&tri[2]) * w[2]) / sum
+                            };
+                            let (place, normal) = (mix(|c| c.place), mix(|c| c.normal));
+                            let normal = normal.normalize_or_zero();
+                            let shine =
+                                |light: &render_api::Light| light.color * light.at(place, normal);
+                            let more: Vec3 = lights.iter().map(shine).sum();
+                            (light * light + more).map(f32::sqrt)
+                        }
+                    };
+                    let glow = match paint.light {
+                        Light::Model {
+                            glow,
+                            glow_map: Some(map),
+                            ..
+                        } => glow * map.sample(uv, right, down).truncate(),
+                        Light::Model { glow, .. } => glow,
+                        _ => Vec3::ZERO,
+                    };
+                    rgb = (rgb * light + glow).min(Vec3::ONE);
+                }
                 // `sum` is 1 / w, and w is the distance along the view.
                 let [near, more] = paint.fog;
-                rgb = rgb.lerp(paint.fog_color, (near + more / sum).min(1.0));
+                let fog = (near + more / sum).min(1.0);
+                let fog_target = match paint.blend {
+                    Blend::Alpha => paint.fog_color,
+                    Blend::Add => Vec3::ZERO,
+                    Blend::Multiply => Vec3::ONE,
+                };
+                rgb = rgb.lerp(fog_target, fog);
                 let place = &mut self.color[i * 4..i * 4 + 4];
                 if paint.transparency == Transparency::Blended {
-                    let behind = Vec3::new(place[0].into(), place[1].into(), place[2].into());
-                    rgb = (behind / 255.0).lerp(rgb, color.w);
+                    let behind =
+                        Vec3::new(place[0].into(), place[1].into(), place[2].into()) / 255.0;
+                    rgb = match paint.blend {
+                        Blend::Alpha => behind.lerp(rgb, color.w),
+                        Blend::Add => (behind + rgb * color.w).min(Vec3::ONE),
+                        Blend::Multiply => behind * Vec3::ONE.lerp(rgb, color.w),
+                    };
                 } else {
                     self.depth[i] = z;
                 }
@@ -573,6 +599,8 @@ impl Renderer for Soft {
                 albedo: texture(albedo)?,
                 light,
                 transparency,
+                blend: Blend::Alpha,
+                alpha: 1.0,
                 has_colors: false,
                 both_sides: false,
                 wave,
@@ -581,16 +609,49 @@ impl Renderer for Soft {
                 fog: Fog::shares(frame.fog),
             })
         };
-        for Step { draw, indices } in order {
+        for step in order {
+            let (draw, indices) = match step {
+                Step::Draw { draw, indices } => (draw, indices),
+                Step::Sprite(sprite) => {
+                    let mut paint = paint(
+                        sprite.texture,
+                        Light::Sprite {
+                            color: sprite.color.into(),
+                            brightness: sprite.brightness,
+                        },
+                        Transparency::Blended,
+                        None,
+                    )?;
+                    paint.blend = sprite.blend;
+                    paint.both_sides = true;
+                    let (positions, uvs) = sprite.corners(cam);
+                    let corners: [Corner; 4] = std::array::from_fn(|i| Corner {
+                        clip: view_proj * positions[i].extend(1.0),
+                        uv: uvs[i].into(),
+                        light_uv: Vec2::ZERO,
+                        place: positions[i],
+                        normal: Vec3::Z,
+                        color: Vec4::ONE,
+                    });
+                    triangles += 2;
+                    for tri in [[0, 1, 2], [0, 2, 3]] {
+                        let poly = clip_near(tri.map(|i| corners[i]));
+                        for i in 2..poly.len() {
+                            raster.triangle([poly[0], poly[i - 1], poly[i]], &paint);
+                        }
+                    }
+                    continue;
+                }
+            };
             let mesh = self
                 .meshes
                 .get(&draw.mesh)
                 .ok_or(RenderError::UnknownMesh(draw.mesh))?;
             draw.validate(mesh.vertices.len(), mesh.bones)?;
-            let (mut paint, uv_scale, uv_offset) = match draw.material {
+            let (mut paint, uv_scale, uv_offset, depth_bias) = match draw.material {
                 Material::Unlit { albedo } => {
                     let paint = paint(albedo, Light::Full, Transparency::None, None)?;
-                    (paint, 1.0, [0.0; 2])
+                    (paint, 1.0, [0.0; 2], 0.0)
                 }
                 Material::Lightmapped {
                     albedo,
@@ -608,7 +669,7 @@ impl Renderer for Soft {
                         glow,
                     };
                     let paint = paint(albedo, light, transparency, None)?;
-                    (paint, uv_scale, uv_offset)
+                    (paint, uv_scale, uv_offset, 0.0)
                 }
                 Material::Water {
                     albedo,
@@ -625,7 +686,7 @@ impl Renderer for Soft {
                         glow: Vec3::splat(glow),
                     };
                     let paint = paint(albedo, light, Transparency::Blended, Some(wave))?;
-                    (paint, uv_scale, uv_offset)
+                    (paint, uv_scale, uv_offset, 0.0)
                 }
                 Material::Model {
                     albedo,
@@ -645,7 +706,24 @@ impl Renderer for Soft {
                     let mut paint = paint(albedo, light, transparency, None)?;
                     paint.has_colors = !mesh.colors.is_empty();
                     paint.both_sides = both_sides;
-                    (paint, 1.0, [0.0; 2])
+                    (paint, 1.0, [0.0; 2], 0.0)
+                }
+                Material::Mark {
+                    albedo,
+                    lightmap,
+                    tint,
+                    glow,
+                    alpha,
+                } => {
+                    let lightmap = texture(lightmap)?;
+                    let light = Light::Map {
+                        lightmap,
+                        tint,
+                        glow,
+                    };
+                    let mut paint = paint(albedo, light, Transparency::Blended, None)?;
+                    paint.alpha = alpha;
+                    (paint, 1.0, [0.0; 2], MARK_DEPTH_BIAS)
                 }
             };
             let bits = draw.lit_by(frame.lights);
@@ -661,13 +739,17 @@ impl Renderer for Soft {
                 Vertices::Fixed(vertices) => {
                     let mvp = view_proj * draw.transform;
                     let turn = turn_of(&draw.transform);
-                    let corner = |v: &Vertex| Corner {
-                        clip: mvp * Vec3::from(v.position).extend(1.0),
-                        uv: Vec2::from(v.uv) * uv_scale + Vec2::from(uv_offset),
-                        light_uv: v.light_uv.into(),
-                        place: draw.transform.transform_point3(v.position.into()),
-                        normal: turn * Vec3::from(v.normal),
-                        color: Vec4::ONE,
+                    let corner = |v: &Vertex| {
+                        let mut clip = mvp * Vec3::from(v.position).extend(1.0);
+                        clip.z -= depth_bias * clip.w;
+                        Corner {
+                            clip,
+                            uv: Vec2::from(v.uv) * uv_scale + Vec2::from(uv_offset),
+                            light_uv: v.light_uv.into(),
+                            place: draw.transform.transform_point3(v.position.into()),
+                            normal: turn * Vec3::from(v.normal),
+                            color: Vec4::ONE,
+                        }
                     };
                     vertices[first..end].iter().map(corner).collect()
                 }

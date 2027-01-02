@@ -360,6 +360,7 @@ impl Game {
             sky: None,
             fog: None,
             draws: &draws,
+            sprites: &[],
             overlay: &Overlay::default(),
             lights: &[],
         };

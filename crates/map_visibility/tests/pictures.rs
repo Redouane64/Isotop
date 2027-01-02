@@ -89,6 +89,7 @@ fn leaving_out_what_is_hidden_changes_no_picture() {
                         sky: None,
                         fog: scene.fog(eye),
                         draws,
+                        sprites: &[],
                         overlay: &Default::default(),
                         lights: &[],
                     };

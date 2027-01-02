@@ -452,6 +452,7 @@ impl Stage {
             sky: None,
             fog: None,
             draws: &[],
+            sprites: &[],
             overlay,
             lights: &[],
         };

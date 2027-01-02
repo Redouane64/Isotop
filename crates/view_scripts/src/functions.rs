@@ -4,7 +4,7 @@
 //! What view scripts can call.
 
 use crate::blocks::{self, Open};
-use crate::{Fonts, Form, Known, Pressed, Shape, talk};
+use crate::{Fonts, Form, Known, Pressed, Shape, SpriteBlend, WorldSprite, talk};
 use glam::{Vec2, Vec3, vec2};
 use project::ShortName;
 use requests::Request;
@@ -52,6 +52,9 @@ pub struct Host {
     pub(crate) shapes: Vec<Shape>,
     /// Texts, parts of them and boxes that this script can still draw.
     shapes_left: usize,
+    pub(crate) sprites: Vec<WorldSprite>,
+    /// 3D world sprites that this script can still draw.
+    sprites_left: usize,
     /// Bytes of text that this script can still draw.
     text_left: usize,
     pub(crate) block: Open,
@@ -84,12 +87,29 @@ impl Host {
         self.requests.clear();
     }
 
-    pub(crate) fn begin_script(&mut self, file: &str, max_shapes: usize, max_text: usize) {
+    pub(crate) fn begin_script(
+        &mut self,
+        file: &str,
+        max_shapes: usize,
+        max_text: usize,
+        max_sprites: usize,
+    ) {
         self.file = file.into();
         self.shapes.clear();
         self.shapes_left = max_shapes;
+        self.sprites.clear();
+        self.sprites_left = max_sprites;
         self.block = Open::None;
         self.text_left = max_text;
+    }
+
+    pub(crate) fn draw_sprite(&mut self, sprite: WorldSprite) -> bool {
+        if self.sprites_left == 0 {
+            return false;
+        }
+        self.sprites_left -= 1;
+        self.sprites.push(sprite);
+        true
     }
 
     pub(crate) fn known(&self) -> Result<&Known, String> {
@@ -319,6 +339,102 @@ fn draw(list: &mut List) {
                 },
             };
             host.draw(shape);
+            Ok(vec![])
+        },
+    );
+    list.add(
+        "draw_sprite",
+        "Draws a flat picture in the 3D world that always faces the camera.",
+        vec![
+            input(
+                "picture",
+                Kind::Text,
+                "Material or texture name: small letters, digits, `-` and `_`, at most 32",
+            ),
+            input("at", Kind::Vector, "Where its middle is in the world"),
+            input(
+                "size",
+                Kind::Number,
+                "How wide it is in metres, from 0.05 to 100",
+            ),
+            input(
+                "height",
+                Kind::Number,
+                "How tall it is in metres, from 0.05 to 100. The same as `size` unless given",
+            )
+            .optional(),
+            color(),
+            input(
+                "alpha",
+                Kind::Number,
+                "How solid it is, from 0 to 1. 1 unless given",
+            )
+            .optional(),
+            input(
+                "brightness",
+                Kind::Number,
+                "How bright it is, from 0 to 100. 1 unless given",
+            )
+            .optional(),
+            input(
+                "blend",
+                Kind::Text,
+                "`alpha`, `add` or `multiply`. `alpha` unless given",
+            )
+            .optional(),
+        ],
+        vec![],
+        |host, inputs, _| {
+            let [
+                Value::Text(picture),
+                Value::Vector(at),
+                size,
+                height,
+                color,
+                alpha,
+                brightness,
+                blend,
+            ] = inputs
+            else {
+                return unexpected();
+            };
+            let max = Sound::MAX_NAME;
+            if !is_name(picture, max) {
+                return Err(format!(
+                    "the name of a picture needs small letters, digits, `-` and `_`, at most {max}"
+                ));
+            }
+            if !at.abs().cmple(Vec3::splat(Sound::MAX_PLACE)).all() {
+                return Err("`at` is too far from the map".into());
+            }
+            let width = number("size", size, 1.0, 0.05..=100.0)?;
+            let height = number("height", height, width, 0.05..=100.0)?;
+            let alpha = number("alpha", alpha, 1.0, 0.0..=1.0)?;
+            let brightness = number("brightness", brightness, 1.0, 0.0..=100.0)?;
+            let [r, g, b, _] = to_color(color, 255)?;
+            let blend = match blend {
+                Value::Nothing => SpriteBlend::Alpha,
+                Value::Text(name) => match name.as_ref() {
+                    "alpha" => SpriteBlend::Alpha,
+                    "add" => SpriteBlend::Add,
+                    "multiply" => SpriteBlend::Multiply,
+                    _ => return Err("`blend` must be `alpha`, `add` or `multiply`".into()),
+                },
+                _ => return unexpected(),
+            };
+            host.draw_sprite(WorldSprite {
+                picture: picture.clone(),
+                position: *at,
+                size: [width, height],
+                color: [
+                    f32::from(r) / 255.0,
+                    f32::from(g) / 255.0,
+                    f32::from(b) / 255.0,
+                    alpha,
+                ],
+                brightness,
+                blend,
+            });
             Ok(vec![])
         },
     );

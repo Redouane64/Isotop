@@ -5,7 +5,9 @@
 //! so nothing can be missing.
 
 use crate::{DEFAULT_CONE, DEFAULT_TILE, MAX_CURRENT, Mistake, Words, curves, shapes, sweeps};
-use map_api::{Liquid, MAX_CARRY, MAX_COORDINATE, MAX_GRAVITY, MAX_PUSH, MAX_THROW, Solid};
+use map_api::{
+    Liquid, MAX_CARRY, MAX_COORDINATE, MAX_GRAVITY, MAX_PUSH, MAX_THROW, Solid, SpriteBlend,
+};
 use std::sync::LazyLock;
 use world::{Allows, Choice, Meaning, Property, Role, Value, Vec3};
 
@@ -610,6 +612,20 @@ fn all() -> Vec<Statement> {
             called: "a model",
         },
         Statement {
+            name: "sprite",
+            description: "A flat picture that always faces the camera, such as a glow or flare.",
+            values: sprite(),
+            repeats: &[],
+            called: "a sprite",
+        },
+        Statement {
+            name: "mark",
+            description: "A fixed flat picture placed on a surface, such as a sign or stain.",
+            values: mark(),
+            repeats: &[],
+            called: "a mark",
+        },
+        Statement {
             name: "ladder",
             description: "The space in front of the rungs, where players climb. It can't be seen, so build what players see from boxes.",
             values: [
@@ -987,6 +1003,79 @@ fn model() -> Vec<Setting> {
     ];
     let turns = turns("model", "origin").to_vec();
     [own, turns, more, entity("model").to_vec()].concat()
+}
+
+fn sprite() -> Vec<Setting> {
+    let blends = SpriteBlend::ALL.map(|blend| {
+        let description = match blend {
+            SpriteBlend::Alpha => "Blends using its alpha.",
+            SpriteBlend::Add => "Adds its color to what is behind, for glows.",
+            SpriteBlend::Multiply => "Darkens what is behind by its color.",
+        };
+        (blend.name(), description)
+    });
+    vec![
+        texture("sprite", "The material or texture to draw.").required(),
+        place("at", [0.0; 3], "Where its middle is.").required(),
+        length(
+            "size",
+            1.0,
+            Group::Shape,
+            "How wide it is, and how tall unless `height` says otherwise.",
+        )
+        .range(0.05, 100.0),
+        length(
+            "height",
+            1.0,
+            Group::Shape,
+            "How tall it is, if that differs from `size`.",
+        )
+        .range(0.05, 100.0)
+        .automatic("the same as `size`"),
+        color(
+            "color",
+            WHITE,
+            "Its red, green and blue tint, from 0 to 255.",
+        ),
+        number("alpha", 1.0, Group::Look, "How solid it is, from 0 to 1.")
+            .range(0.0, 1.0)
+            .step(0.05),
+        brightness("How bright it is. 1 leaves it as it is, and more makes it brighter."),
+        text(
+            "blend",
+            SpriteBlend::default().name(),
+            Group::Look,
+            "How it mixes with what is behind it.",
+        )
+        .choices(&blends),
+    ]
+}
+
+fn mark() -> Vec<Setting> {
+    [
+        vec![
+            texture("mark", "The material or texture to place on the surface.").required(),
+            place("at", [0.0; 3], "A point on or close to the surface.").required(),
+            vector(
+                "facing",
+                [0.0, 0.0, 1.0],
+                Group::Place,
+                "Direction straight out of the surface.",
+            )
+            .range(-1.0, 1.0)
+            .step(0.1)
+            .required(),
+            length("size", 1.0, Group::Shape, "How wide and tall it is.").range(0.05, 100.0),
+            angle(
+                "turn",
+                0.0,
+                Group::Place,
+                "Turns the mark around `facing`, counter-clockwise when looking at it.",
+            ),
+        ],
+        entity("mark").to_vec(),
+    ]
+    .concat()
 }
 
 fn switch() -> Setting {

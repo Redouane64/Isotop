@@ -163,6 +163,8 @@ enum Part {
     Light(usize),
     /// Index into `Map::models`.
     Model(usize),
+    /// Index into `Map::marks`.
+    Mark(usize),
     /// A force that moves with the entity, as an index into `Map::volumes`.
     Force(usize),
     /// A force or water that the entity switches, as an index into `Map::volumes`.
@@ -238,6 +240,7 @@ fn add_movers(map: &mut Map, parts: Vec<EntityPart>) -> Result<(), MapError> {
             }
             Part::Light(_) | Part::Force(_) | Part::Switched(_) => {}
             Part::Model(model) => map.models[model].mover = Some(place),
+            Part::Mark(mark) => map.marks[mark].mover = Some(place),
         }
     }
     for (line, volume, entity) in moved {
@@ -406,6 +409,8 @@ fn read_statement(
         "force" => force(map, parts, line, known, words),
         "path" => path(map, line, known, words),
         "model" | "repeat-model" => models::model(map, parts, line, known, words),
+        "sprite" => read_sprite(map, line, known, words),
+        "mark" => read_mark(map, parts, line, known, words),
         _ => {
             let kind = shapes::kind(kind).ok_or_else(unknown)?;
             let of_entities = parts
@@ -549,6 +554,96 @@ fn spawn(map: &mut Map, line: usize, known: &Statement, words: &mut Words) -> Re
         line: Some(line),
         position: need(position, "at")?,
         yaw: facing.to_radians(),
+    });
+    Ok(())
+}
+
+fn read_sprite(
+    map: &mut Map,
+    line: usize,
+    known: &Statement,
+    words: &mut Words,
+) -> Result<(), Mistake> {
+    let texture = words.word("the texture of the sprite")?;
+    check_name("a texture", texture)?;
+    let (mut position, mut size, mut height) = (None, 1.0, None);
+    let (mut color, mut alpha, mut brightness, mut blend) =
+        ([255; 3], 1.0, 1.0, SpriteBlend::default());
+    while let Some(name) = known.next(words)? {
+        match name {
+            "at" => position = Some(words.point("at")?),
+            "size" => size = words.number("size", 0.05, 100.0)?,
+            "height" => height = Some(words.number("height", 0.05, 100.0)?),
+            "color" => {
+                let rgb = words.vector("color", 0.0, 255.0)?;
+                color = rgb.to_array().map(|c| c.round() as u8);
+            }
+            "alpha" => alpha = words.number("alpha", 0.0, 1.0)?,
+            "brightness" => brightness = words.brightness()?,
+            "blend" => {
+                let wanted = words.word("blend")?;
+                let found = SpriteBlend::ALL.into_iter().find(|b| b.name() == wanted);
+                blend = found.ok_or("blend must be alpha, add or multiply")?;
+            }
+            _ => return Err(known.unknown(name)),
+        }
+    }
+    if map.sprites.len() == MAX_SPRITES {
+        return Err("too many sprites".into());
+    }
+    map.sprites.push(Sprite {
+        texture: texture.into(),
+        position: need(position, "at")?,
+        width: size,
+        height: height.unwrap_or(size),
+        color,
+        alpha,
+        brightness,
+        blend,
+        line: Some(line),
+    });
+    Ok(())
+}
+
+fn read_mark(
+    map: &mut Map,
+    parts: &mut Vec<EntityPart>,
+    line: usize,
+    known: &Statement,
+    words: &mut Words,
+) -> Result<(), Mistake> {
+    let texture = words.word("the texture of the mark")?;
+    check_name("a texture", texture)?;
+    let (mut position, mut facing, mut size, mut turn) = (None, None, 1.0, 0.0);
+    let mut entity = None;
+    while let Some(name) = known.next(words)? {
+        match name {
+            "at" => position = Some(words.point("at")?),
+            "facing" => facing = Some(words.vector("facing", -1.0, 1.0)?),
+            "size" => size = words.number("size", 0.05, 100.0)?,
+            "turn" => turn = shapes::angle(words, "turn")?,
+            "entity" => entity = Some(words.text("the name of the entity")?),
+            _ => return Err(known.unknown(name)),
+        }
+    }
+    if map.marks.len() == MAX_MARKS {
+        return Err("too many marks".into());
+    }
+    let position = need(position, "at")?;
+    let normal = direction(need(facing, "facing")?, "facing must not be 0 0 0")?;
+    parts.extend(entity.map(|entity| EntityPart {
+        line,
+        entity,
+        what: Part::Mark(map.marks.len()),
+    }));
+    map.marks.push(Mark {
+        texture: texture.into(),
+        position,
+        normal,
+        size,
+        turn,
+        mover: None,
+        line: Some(line),
     });
     Ok(())
 }
@@ -1553,6 +1648,15 @@ mod tests {
             "facing",
             "path",
             "closed",
+            "sprite",
+            "mark",
+            "size",
+            "height",
+            "alpha",
+            "brightness",
+            "blend",
+            "add",
+            "multiply",
         ];
         let mut random = 1u64;
         for _ in 0..20_000 {
@@ -1566,5 +1670,190 @@ mod tests {
             }
             let _ = parse(text.as_bytes());
         }
+    }
+
+    #[test]
+    fn sprites_have_defaults_options_and_limits() {
+        let map = with(
+            "sprite glow at 1 2 3\n\
+             sprite flare at -4 5 6 size 2.5 height 4 color 255 128 0 alpha 0.5 brightness 3 blend add\n\
+             sprite shade at 0 0 1 size 2 blend multiply",
+        )
+        .unwrap();
+        assert_eq!(
+            map.sprites,
+            [
+                Sprite {
+                    texture: "glow".into(),
+                    position: Vec3::new(1.0, 2.0, 3.0),
+                    width: 1.0,
+                    height: 1.0,
+                    color: [255, 255, 255],
+                    alpha: 1.0,
+                    brightness: 1.0,
+                    blend: SpriteBlend::Alpha,
+                    line: Some(3),
+                },
+                Sprite {
+                    texture: "flare".into(),
+                    position: Vec3::new(-4.0, 5.0, 6.0),
+                    width: 2.5,
+                    height: 4.0,
+                    color: [255, 128, 0],
+                    alpha: 0.5,
+                    brightness: 3.0,
+                    blend: SpriteBlend::Add,
+                    line: Some(4),
+                },
+                Sprite {
+                    texture: "shade".into(),
+                    position: Vec3::new(0.0, 0.0, 1.0),
+                    width: 2.0,
+                    height: 2.0,
+                    color: [255, 255, 255],
+                    alpha: 1.0,
+                    brightness: 1.0,
+                    blend: SpriteBlend::Multiply,
+                    line: Some(5),
+                },
+            ]
+        );
+        for (line, message) in [
+            ("sprite", "the texture of the sprite is missing"),
+            (
+                "sprite ../bad at 0 0 0",
+                "the name of a texture has up to 64 letters, digits, - and _",
+            ),
+            ("sprite glow", "at is missing"),
+            (
+                "sprite glow at 0 0 0 size 0.01",
+                "size must be from 0.05 to 100, not 0.01",
+            ),
+            (
+                "sprite glow at 0 0 0 height 200",
+                "height must be from 0.05 to 100, not 200",
+            ),
+            (
+                "sprite glow at 0 0 0 color 256 0 0",
+                "color must be from 0 to 255, not 256",
+            ),
+            (
+                "sprite glow at 0 0 0 alpha 1.5",
+                "alpha must be from 0 to 1, not 1.5",
+            ),
+            (
+                "sprite glow at 0 0 0 brightness -1",
+                "brightness must be from 0 to 100, not -1",
+            ),
+            (
+                "sprite glow at 0 0 0 blend screen",
+                "blend must be alpha, add or multiply",
+            ),
+            (
+                "sprite glow at 0 0 0 entity hall",
+                "a sprite has no \"entity\"",
+            ),
+        ] {
+            let error = with(line).unwrap_err();
+            assert_eq!((error.line, error.message.as_str()), (Some(3), message));
+        }
+        assert_eq!(
+            with(&"sprite glow at 0 0 0\n".repeat(MAX_SPRITES))
+                .unwrap()
+                .sprites
+                .len(),
+            MAX_SPRITES
+        );
+        let error = with(&"sprite glow at 0 0 0\n".repeat(MAX_SPRITES + 1)).unwrap_err();
+        assert_eq!(error.message, "too many sprites");
+    }
+
+    #[test]
+    fn marks_normalize_facing_and_move_with_entities() {
+        let map = with(
+            "mark sign at 1 2 3 facing 0 0 1\n\
+             mark stain at 0 0 0 facing 1 1 0 size 0.5 turn 45 entity gate\n\
+             box min 0 0 0 max 1 1 1 texture a entity gate\n\
+             entity door name gate\n\
+             mark badge at 2 0 1 facing 0 -1 0 entity \"lift car\"\n\
+             entity lift name \"lift car\"",
+        )
+        .unwrap();
+        assert_eq!(map.marks.len(), 3);
+        assert_eq!(
+            map.marks[0],
+            Mark {
+                texture: "sign".into(),
+                position: Vec3::new(1.0, 2.0, 3.0),
+                normal: Vec3::Z,
+                size: 1.0,
+                turn: 0.0,
+                mover: None,
+                line: Some(3),
+            }
+        );
+        let stain = &map.marks[1];
+        assert_eq!(stain.texture, "stain");
+        assert!(
+            stain
+                .normal
+                .abs_diff_eq(Vec3::new(1.0, 1.0, 0.0).normalize(), 1e-6)
+        );
+        assert_eq!(
+            (stain.size, stain.turn, stain.mover, stain.line),
+            (0.5, 45.0, Some(0), Some(4))
+        );
+        assert_eq!(map.movers[0].entity, 0);
+        assert_eq!(map.movers[0].brushes.len(), 1);
+        assert_eq!(map.marks_of(0).count(), 1);
+        assert_eq!(map.marks[2].mover, Some(1));
+        assert_eq!(map.movers[1].entity, 1);
+        assert!(map.movers[1].brushes.is_empty());
+
+        for (line, message) in [
+            ("mark", "the texture of the mark is missing"),
+            (
+                "mark a/b at 0 0 0 facing 0 0 1",
+                "the name of a texture has up to 64 letters, digits, - and _",
+            ),
+            ("mark sign facing 0 0 1", "at is missing"),
+            ("mark sign at 0 0 0", "facing is missing"),
+            (
+                "mark sign at 0 0 0 facing 0 0 0",
+                "facing must not be 0 0 0",
+            ),
+            (
+                "mark sign at 0 0 0 facing 2 0 0",
+                "facing must be from -1 to 1, not 2",
+            ),
+            (
+                "mark sign at 0 0 0 facing 0 0 1 size 0",
+                "size must be from 0.05 to 100, not 0",
+            ),
+            (
+                "mark sign at 0 0 0 facing 0 0 1 turn 400",
+                "turn must be from -360 to 360, not 400",
+            ),
+            (
+                "mark sign at 0 0 0 facing 0 0 1 entity missing",
+                "no entity has the name \"missing\"",
+            ),
+            (
+                "mark sign at 0 0 0 facing 0 0 1 blend add",
+                "a mark has no \"blend\"",
+            ),
+        ] {
+            let error = with(line).unwrap_err();
+            assert_eq!((error.line, error.message.as_str()), (Some(3), message));
+        }
+        assert_eq!(
+            with(&"mark sign at 0 0 0 facing 0 0 1\n".repeat(MAX_MARKS))
+                .unwrap()
+                .marks
+                .len(),
+            MAX_MARKS
+        );
+        let error = with(&"mark sign at 0 0 0 facing 0 0 1\n".repeat(MAX_MARKS + 1)).unwrap_err();
+        assert_eq!(error.message, "too many marks");
     }
 }

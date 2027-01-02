@@ -96,6 +96,7 @@ mod tests {
                     sky: None,
                     fog: None,
                     draws,
+                    sprites: &[],
                     overlay: &Default::default(),
                     lights: &[],
                 };

@@ -21,6 +21,7 @@ mod known;
 mod lamps;
 mod lights;
 mod luggage;
+mod marks;
 mod moderation;
 mod movers;
 mod mutes;
@@ -73,6 +74,7 @@ use lights::Lights;
 use luggage::AllLuggage;
 use map_api::Map;
 use map_visibility::Visibility;
+use marks::Marks;
 use moderation::Moderation;
 use movers::{Moved, Movers};
 use net_api::limit::{Allowance, Limit, Rate, owner};
@@ -339,6 +341,7 @@ pub struct Server {
     item_scripts: ItemScripts,
     flights: Flights,
     bursts: Bursts,
+    marks: Marks,
     sharing: Sharing,
     /// `None` if everyone sees everyone.
     sightlines: Option<Sightlines>,
@@ -447,6 +450,7 @@ impl Server {
             item_scripts: ItemScripts::default(),
             flights: Flights::default(),
             bursts: Bursts::default(),
+            marks: Marks::default(),
             sharing: Sharing::default(),
             transport,
             physics: shared,
@@ -1332,6 +1336,7 @@ impl Server {
         self.effects.step(self.tick, &self.world);
         self.flights.step(self.tick, &self.world);
         self.bursts.step(self.tick, &self.world);
+        self.marks.step(self.tick, &self.world);
         self.lights.step(&self.world);
         self.act();
         self.hand_out_items();
@@ -1805,6 +1810,7 @@ impl Server {
         let steps = self.steps();
         let flights = self.flights.news(self.tick, &self.world);
         let bursts = self.bursts.news();
+        let marks = self.marks.news();
         self.sharing.look(&self.world);
         let mut packets = Vec::new();
         let eyes = self.players.iter();
@@ -1900,6 +1906,12 @@ impl Server {
             );
             outbox.add_flights(session, &flights, self.tick, eye);
             outbox.add_bursts(session, bursts, eye);
+            outbox.add_marks(session, marks, eye, |shown| {
+                let mark = &shown.mark;
+                mark.mover()
+                    .and_then(|mover| self.movers.pose(mover))
+                    .map_or(mark.place(), |pose| pose.apply(mark.place()))
+            });
             if let Some(texts) = player.texts.news(self.tick, self.world.written(player.id)) {
                 let message = ToClient::Texts {
                     session,

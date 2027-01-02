@@ -56,12 +56,12 @@ use physics_api::{Behind, Command, Faces, Follow, Line, Motion, PlayerState, Pos
 use std::f32::consts::{FRAC_PI_2, PI, TAU};
 use std::fmt;
 use world::{
-    Burst, Effect, EffectKind, Item, Light, LookLimits, MAX_SOUNDS, Path, PlayerName, ProjectileId,
-    ScreenPlace, ScreenText, Shine, Sound, Strength, Track, World, is_name,
+    Burst, Effect, EffectKind, Item, Light, LookLimits, MAX_SOUNDS, Mark, Path, PlayerName,
+    ProjectileId, ScreenPlace, ScreenText, Shine, Sound, Strength, Track, World, is_name,
 };
 
 /// Raise this whenever packets, movement or game rules change.
-pub const VERSION: u16 = 40;
+pub const VERSION: u16 = 41;
 /// In the first byte of a motion.
 const TURNED: u8 = 0x80;
 /// Instead of the first byte of a motion, for something that follows another mover.
@@ -98,6 +98,8 @@ pub const MAX_EFFECTS: usize = 5;
 pub const MAX_FLIGHTS: usize = 16;
 /// Bursts in one packet. A server sends several packets if there are more.
 pub const MAX_BURSTS: usize = 32;
+/// Surface marks in one packet. A server sends several packets if there are more.
+pub const MAX_MARKS: usize = 16;
 /// Steps in one packet. A server sends several packets if there are more.
 pub const MAX_STEPS: usize = 20;
 /// Lamps in one packet. All of a map, each with the longest pattern, would not fit.
@@ -404,6 +406,11 @@ pub enum ToClient {
     Bursts {
         session: u64,
         bursts: Vec<ShownBurst>,
+    },
+    /// Flat marks placed on surfaces, each in several packets too. At most [`MAX_MARKS`].
+    Marks {
+        session: u64,
+        marks: Vec<ShownMark>,
     },
     /// The sounds in the animations of players whom this one can hear, but doesn't see or may
     /// not have seen yet, each in several packets too. At most [`MAX_STEPS`].
@@ -767,6 +774,14 @@ pub struct ShownBurst {
     pub burst: Burst,
 }
 
+/// A surface mark, with the tick at which it was placed. No other one has the same tick and number.
+#[derive(Clone, Debug, PartialEq)]
+pub struct ShownMark {
+    pub tick: u32,
+    pub number: u8,
+    pub mark: Mark,
+}
+
 /// A light that can move. Packets round its numbers a little.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct SeenLight {
@@ -1058,6 +1073,21 @@ impl Writer {
         w = w.vec3(burst.place()).f32(burst.size());
         w.0.extend(burst.colors().as_flattened());
         w
+    }
+    fn mark(self, shown: &ShownMark) -> Self {
+        let mark = &shown.mark;
+        let w = self
+            .u32(shown.tick)
+            .u8(shown.number)
+            .text(mark.picture())
+            .vec3(mark.place())
+            .vec3(mark.normal())
+            .f32(mark.size())
+            .f32(mark.turn());
+        match mark.mover() {
+            Some(mover) => w.u8(1).u16(mover as u16),
+            None => w.u8(0),
+        }
     }
     /// The first byte has the kind of the holder, and which other parts follow. At most 34
     /// bytes.
@@ -1405,6 +1435,20 @@ impl<'a> Reader<'a> {
             burst,
         })
     }
+    fn mark(&mut self) -> Result<ShownMark, Invalid> {
+        let (tick, number) = (self.u32()?, self.u8()?);
+        let picture = self.text(Mark::MAX_NAME)?;
+        let (place, normal) = (self.vec3()?, self.vec3()?);
+        let (size, turn) = (self.f32()?, self.f32()?);
+        let mover = match self.u8()? {
+            0 => None,
+            1 => Some(usize::from(self.u16()?)),
+            _ => return Err(Invalid::Malformed),
+        };
+        let mark =
+            Mark::new(picture, place, normal, size, turn, mover).map_err(|_| Invalid::Malformed)?;
+        Ok(ShownMark { tick, number, mark })
+    }
     fn light(&mut self) -> Result<SeenLight, Invalid> {
         let wrong = |_| Invalid::Malformed;
         let flags = self.flags(LIGHT_HOLDER | LIGHT_SPOT | LIGHT_FADES)?;
@@ -1584,6 +1628,7 @@ const SHAPES: u8 = 149;
 const LIGHTS: u8 = 150;
 const BODIES: u8 = 151;
 const STRENGTHS: u8 = 152;
+const MARKS: u8 = 153;
 
 /// The version and kind of a packet, and a reader for the rest.
 fn open(packet: &[u8]) -> Result<(u16, u8, Reader<'_>), Invalid> {
@@ -2054,6 +2099,10 @@ impl ToClient {
                 let w = Writer::new(BURSTS).u64(*session).u8(bursts.len() as u8);
                 bursts.iter().fold(w, Writer::burst).0
             }
+            Self::Marks { session, marks } => {
+                let w = Writer::new(MARKS).u64(*session).u8(marks.len() as u8);
+                marks.iter().fold(w, Writer::mark).0
+            }
             Self::Steps { session, steps } => {
                 let w = Writer::new(STEPS).u64(*session).u8(steps.len() as u8);
                 let add = |w: Writer, step: &Step| {
@@ -2446,6 +2495,12 @@ impl ToClient {
                 let count = r.count(MAX_BURSTS)?;
                 let bursts = (0..count).map(|_| r.burst()).collect::<Result<_, _>>()?;
                 Self::Bursts { session, bursts }
+            }
+            MARKS => {
+                let session = r.u64()?;
+                let count = r.count(MAX_MARKS)?;
+                let marks = (0..count).map(|_| r.mark()).collect::<Result<_, _>>()?;
+                Self::Marks { session, marks }
             }
             STEPS => {
                 let session = r.u64()?;
@@ -3010,6 +3065,7 @@ mod tests {
             flights((0..MAX_FLIGHTS as u32).map(|_| flight()).collect()),
             flights(vec![Flight::End { tick: 7, part: 8 }]),
             bursts(MAX_BURSTS as u8),
+            marks(MAX_MARKS as u8),
             steps(MAX_STEPS as u8),
             ToClient::Talked {
                 session: 5,
@@ -3474,6 +3530,37 @@ mod tests {
             assert!(ToClient::decode(&packet).is_err(), "{bad} at {at}");
         }
         assert!(ToClient::decode(&bursts(MAX_BURSTS as u8 + 1).encode()).is_err());
+    }
+
+    fn marks(count: u8) -> ToClient {
+        let mark = Mark::new(
+            "scorch",
+            Vec3::new(1.0, -2.0, 3.0),
+            Vec3::Z,
+            0.5,
+            1.0,
+            Some(2),
+        )
+        .unwrap();
+        let shown = |number| ShownMark {
+            tick: 7,
+            number,
+            mark: mark.clone(),
+        };
+        ToClient::Marks {
+            session: 1,
+            marks: (0..count).map(shown).collect(),
+        }
+    }
+
+    #[test]
+    fn marks_that_no_server_can_show_are_refused() {
+        assert!(ToClient::decode(&marks(MAX_MARKS as u8 + 1).encode()).is_err());
+        let mut bad_mover = marks(1).encode();
+        *bad_mover.last_mut().unwrap() = 0;
+        let flag = bad_mover.len() - 3;
+        bad_mover[flag] = 2;
+        assert!(ToClient::decode(&bad_mover).is_err());
     }
 
     fn steps(count: u8) -> ToClient {

@@ -77,6 +77,7 @@ fn draw(renderer: &mut dyn Renderer, camera: Camera, draws: &[Draw]) -> Result<(
         sky: None,
         fog: None,
         draws,
+        sprites: &[],
         overlay: &Overlay::default(),
         lights: &[],
     })
@@ -131,6 +132,7 @@ fn a_camera_can_fill_a_part_of_the_picture() {
                 sky: Some(sky),
                 fog: None,
                 draws: &draws,
+                sprites: &[],
                 overlay: &Overlay::default(),
                 lights: &[],
             };
@@ -287,6 +289,7 @@ fn draw_with(
             sky: None,
             fog: scene.fog(camera.position),
             draws: &scene.draws(None, &[], movers, time),
+            sprites: &[],
             overlay: &Overlay::default(),
             lights: &[],
         };
@@ -395,6 +398,7 @@ fn backends_add_colors_and_glow_the_same() {
                     sky: None,
                     fog: (i == cases.len() - 1).then_some(fog),
                     draws: &[one],
+                    sprites: &[],
                     overlay: &Overlay::default(),
                     lights: &[],
                 })
@@ -495,6 +499,7 @@ fn small_picture(
             sky: None,
             fog: None,
             draws,
+            sprites: &[],
             overlay: &Overlay::default(),
             lights,
         };
@@ -1189,6 +1194,7 @@ fn draw_dark(backend: &str, lights: &[Light], bits: u8) -> Image {
         fog: None,
         lights,
         draws: &draws,
+        sprites: &[],
         overlay: &Overlay::default(),
     };
     renderer.render(&frame).unwrap();
@@ -1256,6 +1262,7 @@ fn a_light_that_moves_looks_like_one_of_the_map() {
             fog: None,
             lights: &lights,
             draws: &draws,
+            sprites: &[],
             overlay: &Overlay::default(),
         };
         renderer.render(&frame).unwrap();
@@ -1286,6 +1293,7 @@ fn time_of_moving_lights() {
                 fog: None,
                 lights: &lights,
                 draws: &draws,
+                sprites: &[],
                 overlay: &Overlay::default(),
             };
             let mut times: Vec<_> = (0..20)
@@ -1496,6 +1504,7 @@ fn a_closed_room_hides_what_is_behind_it() {
                 sky: None,
                 fog: None,
                 draws: &draws,
+                sprites: &[],
                 lights: &[],
                 overlay: &Overlay::default(),
             };
@@ -1702,6 +1711,7 @@ fn backends_draw_the_sky_the_same_behind_everything() {
         sky: Some(sky),
         fog,
         draws: &[],
+        sprites: &[],
         overlay: &overlay,
         lights: &[],
     };
@@ -1760,6 +1770,7 @@ fn backends_draw_the_sky_the_same_behind_everything() {
         let draw = |renderer: &mut dyn Renderer, sky| {
             let frame = Frame {
                 draws: &draws,
+                sprites: &[],
                 sky,
                 ..frame(camera(Vec3::ZERO, 0.0, 0.0), plain, None)
             };
@@ -1845,6 +1856,7 @@ fn backends_count_what_they_draw() {
             sky: Some(sky),
             fog: None,
             draws: &[draw, draw, draw],
+            sprites: &[],
             overlay: &overlay,
             lights: &[],
         };
@@ -2079,6 +2091,7 @@ fn time_of_water() {
                     sky: None,
                     fog: scene.fog(camera.position),
                     draws: &draws,
+                    sprites: &[],
                     overlay: &Overlay::default(),
                     lights: &[],
                 };
@@ -2143,6 +2156,7 @@ fn time_of_8000_panes() {
                 sky: None,
                 fog: None,
                 draws: &draws,
+                sprites: &[],
                 overlay: &Overlay::default(),
                 lights: &[],
             };
@@ -2417,7 +2431,534 @@ fn backends_reject_bad_data_and_stale_ids() {
             let result = draw(r.as_mut(), inside(), &[wrong]);
             assert!(matches!(result, Err(RenderError::InvalidData(_))));
         }
+
+        // Bad sprite data or unknown sprite texture must return an error.
+        let bad_sprite = Sprite {
+            position: Vec3::ZERO,
+            size: [0.0, 1.0],
+            texture: TextureId(999_999),
+            color: [1.0; 4],
+            brightness: 1.0,
+            blend: Blend::Alpha,
+        };
+        let bad_frame = Frame {
+            camera: inside(),
+            area: None,
+            clear: [0.0; 3],
+            sky: None,
+            fog: None,
+            draws: &[],
+            sprites: &[bad_sprite],
+            overlay: &Overlay::default(),
+            lights: &[],
+        };
+        assert!(matches!(
+            r.render(&bad_frame),
+            Err(RenderError::InvalidData(_))
+        ));
+        let missing_sprite = Sprite {
+            size: [1.0, 1.0],
+            ..bad_sprite
+        };
+        let missing_frame = Frame {
+            sprites: &[missing_sprite],
+            ..bad_frame
+        };
+        assert!(matches!(
+            r.render(&missing_frame),
+            Err(RenderError::UnknownTexture(TextureId(999_999)))
+        ));
     }
+}
+
+fn sample(image: &Image, [x, y]: [f32; 2]) -> [u8; 4] {
+    let at = |share: f32, size: u32| ((share * size as f32) as usize).min(size as usize - 1);
+    let i = at(y, image.height) * image.width as usize + at(x, image.width);
+    image.rgba.as_chunks::<4>().0[i]
+}
+
+#[test]
+fn backends_draw_camera_facing_sprites_the_same() {
+    // 4x4 picture with transparent outer border and solid white inner core.
+    let mut pixels = vec![0u8; 4 * 4 * 4];
+    for y in 0..4 {
+        for x in 0..4 {
+            let i = (y * 4 + x) * 4;
+            let inside = (1..3).contains(&x) && (1..3).contains(&y);
+            let alpha = if inside { 200 } else { 0 };
+            pixels[i..i + 4].copy_from_slice(&[240, 220, 200, alpha]);
+        }
+    }
+    let fog = Some(Fog {
+        color: [0.2, 0.3, 0.4],
+        near: 0.1,
+        end: 15.0,
+    });
+    for (view_name, cam, view_fog) in [
+        ("head-on", camera(Vec3::new(-4.0, 0.0, 1.0), 0.0, 0.0), None),
+        (
+            "angled-with-fog",
+            camera(Vec3::new(-3.5, -2.5, 2.2), 0.58, -0.25),
+            fog,
+        ),
+    ] {
+        let mut reference: Option<Image> = None;
+        for backend in backends() {
+            let mut r = open(Some(backend.name)).unwrap();
+            let tex = r
+                .create_texture(&TextureData {
+                    width: 4,
+                    height: 4,
+                    rgba: &pixels,
+                    wrap: Wrap::Clamp,
+                    has_smaller: false,
+                })
+                .unwrap();
+            let sprites = [
+                Sprite {
+                    position: Vec3::new(0.0, -1.2, 1.0),
+                    size: [1.2, 1.2],
+                    texture: tex,
+                    color: [1.0, 0.4, 0.2, 0.9],
+                    brightness: 1.5,
+                    blend: Blend::Alpha,
+                },
+                Sprite {
+                    position: Vec3::new(0.0, 0.0, 1.0),
+                    size: [1.4, 1.0],
+                    texture: tex,
+                    color: [0.3, 0.7, 1.0, 0.8],
+                    brightness: 1.4,
+                    blend: Blend::Add,
+                },
+                Sprite {
+                    position: Vec3::new(0.0, 1.2, 1.0),
+                    size: [1.2, 1.2],
+                    texture: tex,
+                    color: [0.3, 0.6, 0.9, 1.0],
+                    brightness: 1.0,
+                    blend: Blend::Multiply,
+                },
+            ];
+            let frame = Frame {
+                camera: cam,
+                area: None,
+                clear: [0.4, 0.4, 0.4],
+                sky: None,
+                fog: view_fog,
+                draws: &[],
+                sprites: &sprites,
+                overlay: &Overlay::default(),
+                lights: &[],
+            };
+            // Render twice to verify blend state never leaks across frames.
+            r.render(&frame).unwrap();
+            r.render(&frame).unwrap();
+            let image = r.capture().unwrap();
+            if view_fog.is_none() {
+                // Center additive sprite brightens the [102, 102, 102] grey background.
+                let mid = sample(&image, [0.5, 0.5]);
+                assert!(
+                    mid[2] > 150,
+                    "{} additive sprite did not brighten center: {mid:?}",
+                    backend.name
+                );
+            }
+            match &reference {
+                None => reference = Some(image),
+                Some(ref_img) => {
+                    let diff = difference(ref_img, &image);
+                    assert!(
+                        diff < 0.5,
+                        "{} differed from reference by {diff:.2}% for sprites ({view_name})",
+                        backend.name
+                    );
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn sprites_glass_and_water_draw_in_order() {
+    // Camera at (-3, 0, 1.8) looks down toward (+1, 0, 0) through:
+    //   1. Nearest: red-tinted alpha sprite above water at (-1.0, 0.0, 0.9)
+    //   2. Middle: green translucent glass pane at (0.0, 0.0, 0.45)
+    //   3. Water plane at z = 0.0 (blue)
+    //   4. Furthest: bright yellow sprite under water at (1.5, 0.0, -0.5)
+    // Also verify a sprite behind glass vs in front of glass composites in the right order.
+    let mut reference: Option<Image> = None;
+    for backend in backends() {
+        let mut r = open(Some(backend.name)).unwrap();
+        let make_tex = |r: &mut dyn Renderer, rgba: [u8; 4]| {
+            r.create_texture(&TextureData {
+                width: 1,
+                height: 1,
+                rgba: &rgba,
+                wrap: Wrap::Clamp,
+                has_smaller: false,
+            })
+            .unwrap()
+        };
+        let white = make_tex(r.as_mut(), [255, 255, 255, 255]);
+        let glass_tex = make_tex(r.as_mut(), [0, 220, 0, 128]);
+        let water_tex = make_tex(r.as_mut(), [20, 60, 220, 150]);
+        let light = make_tex(r.as_mut(), [128, 128, 128, 255]);
+        let make_quad = |r: &mut dyn Renderer, verts: [[f32; 3]; 4], normal: [f32; 3]| {
+            let vertices = [
+                Vertex {
+                    position: verts[0],
+                    normal,
+                    uv: [0.0, 0.0],
+                    light_uv: [0.5, 0.5],
+                },
+                Vertex {
+                    position: verts[1],
+                    normal,
+                    uv: [1.0, 0.0],
+                    light_uv: [0.5, 0.5],
+                },
+                Vertex {
+                    position: verts[2],
+                    normal,
+                    uv: [1.0, 1.0],
+                    light_uv: [0.5, 0.5],
+                },
+                Vertex {
+                    position: verts[3],
+                    normal,
+                    uv: [0.0, 1.0],
+                    light_uv: [0.5, 0.5],
+                },
+            ];
+            r.create_mesh(&MeshData {
+                vertices: &vertices,
+                indices: &[0, 1, 2, 0, 2, 3],
+                pieces: &[],
+            })
+            .unwrap()
+        };
+        let water_mesh = make_quad(
+            r.as_mut(),
+            [
+                [-4.0, -4.0, 0.0],
+                [6.0, -4.0, 0.0],
+                [6.0, 4.0, 0.0],
+                [-4.0, 4.0, 0.0],
+            ],
+            [0.0, 0.0, 1.0],
+        );
+        let glass_mesh = make_quad(
+            r.as_mut(),
+            [
+                [0.0, 2.0, 0.1],
+                [0.0, -2.0, 0.1],
+                [0.0, -2.0, 2.0],
+                [0.0, 2.0, 2.0],
+            ],
+            [-1.0, 0.0, 0.0],
+        );
+        let draws = [
+            Draw {
+                mesh: water_mesh,
+                material: Material::Water {
+                    albedo: water_tex,
+                    lightmap: light,
+                    glow: 0.0,
+                    uv_scale: 1.0,
+                    uv_offset: [0.0; 2],
+                    wave: 0.0,
+                },
+                transform: Mat4::IDENTITY,
+                bones: &[],
+                vertices: &[],
+                lights: 0,
+            },
+            Draw {
+                mesh: glass_mesh,
+                material: Material::Lightmapped {
+                    albedo: glass_tex,
+                    lightmap: light,
+                    transparency: Transparency::Blended,
+                    tint: Vec3::ONE,
+                    glow: Vec3::ZERO,
+                    uv_scale: 1.0,
+                    uv_offset: [0.0; 2],
+                },
+                transform: Mat4::IDENTITY,
+                bones: &[],
+                vertices: &[],
+                lights: 0,
+            },
+        ];
+        // Left sprite is IN FRONT of glass (x = -1.0, red); right sprite is BEHIND glass (x = 1.0, red).
+        // Under-water sprite is below z = 0 (yellow).
+        let sprites = [
+            Sprite {
+                position: Vec3::new(-1.0, 0.6, 1.0),
+                size: [0.8, 0.8],
+                texture: white,
+                color: [1.0, 0.0, 0.0, 0.5],
+                brightness: 1.0,
+                blend: Blend::Alpha,
+            },
+            Sprite {
+                position: Vec3::new(1.0, -0.6, 1.0),
+                size: [1.6, 1.6],
+                texture: white,
+                color: [1.0, 0.0, 0.0, 0.5],
+                brightness: 1.0,
+                blend: Blend::Alpha,
+            },
+            Sprite {
+                position: Vec3::new(2.0, 0.0, -0.6),
+                size: [1.5, 1.5],
+                texture: white,
+                color: [1.0, 1.0, 0.0, 0.9],
+                brightness: 1.0,
+                blend: Blend::Alpha,
+            },
+        ];
+        let frame = Frame {
+            camera: camera(Vec3::new(-3.0, 0.0, 1.3), 0.0, -0.22),
+            area: None,
+            clear: [0.0; 3],
+            sky: None,
+            fog: None,
+            draws: &draws,
+            sprites: &sprites,
+            overlay: &Overlay::default(),
+            lights: &[],
+        };
+        r.render(&frame).unwrap();
+        let image = r.capture().unwrap();
+        // Left side (red sprite in front of green glass): red > green.
+        let front = sample(&image, [0.35, 0.36]);
+        // Right side (green glass in front of red sprite): green > red.
+        let behind = sample(&image, [0.56, 0.36]);
+        assert!(
+            front[0] > front[1] + 20,
+            "{}: red sprite in front of green glass should be redder: {front:?}",
+            backend.name
+        );
+        assert!(
+            behind[1] > behind[0] + 20,
+            "{}: green glass in front of red sprite should be greener: {behind:?}",
+            backend.name
+        );
+        match &reference {
+            None => reference = Some(image),
+            Some(ref_img) => {
+                let diff = difference(ref_img, &image);
+                assert!(
+                    diff < 0.5,
+                    "{} differed from reference by {diff:.2}% for sprite/glass/water order",
+                    backend.name
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn backends_draw_marks_the_same_and_marks_stay_on_a_moving_door() {
+    let map_text = b"isotope-map 1
+ambient 160 160 160
+spawn at -4 0 1
+box min -6 -6 -0.5 max 6 6 0 texture concrete
+box min 2 -4 0 max 2.5 4 4 texture metal
+mark sign at 2 -1.2 1.5 facing -1 0 0 size 1.0
+box min 1.5 -0.8 0 max 1.9 0.8 2.5 texture planks entity gate
+entity door name gate";
+    let map = (map_text::FORMAT.parse)(map_text).unwrap();
+    // Surface-specific variant `hit_metal` (bright blue) vs fallback `hit` (bright red),
+    // and fixed map mark `sign` (bright green).
+    let files: HashMap<&str, Vec<u8>> = [
+        (
+            "textures/sign.png",
+            png(4, 4, &[20, 230, 40, 255].repeat(16)),
+        ),
+        (
+            "textures/hit.png",
+            png(4, 4, &[235, 30, 30, 255].repeat(16)),
+        ),
+        (
+            "textures/hit_metal.png",
+            png(4, 4, &[30, 60, 240, 255].repeat(16)),
+        ),
+    ]
+    .into_iter()
+    .collect();
+
+    let cam = camera(Vec3::new(-3.5, 0.0, 1.4), 0.0, 0.0);
+    let moved_pose = Pose::new(Vec3::new(0.0, 1.6, 0.0), glam::Quat::IDENTITY, Vec3::ZERO).unwrap();
+    let mut ref_closed: Option<Image> = None;
+    let mut ref_open: Option<Image> = None;
+
+    for backend in backends() {
+        let mut r = open(Some(backend.name)).unwrap();
+        let mut registry = assemble(isotope_editor::MODULES).unwrap();
+        let assets = Assets::new(
+            vec![Box::new(Files(files.clone()))],
+            registry.take().unwrap(),
+            None,
+        );
+        let mut scene = Scene::load(r.as_mut(), &map, &assets).unwrap();
+        assert_eq!(scene.mark_counts(), (1, 0));
+
+        // Dynamic mark on the metal wall should resolve `hit_metal` (blue).
+        let wall_mark =
+            world::Mark::new("hit", Vec3::new(2.0, 1.2, 1.5), Vec3::NEG_X, 0.9, 0.0, None).unwrap();
+        scene
+            .place_mark(r.as_mut(), &assets, &wall_mark, Duration::ZERO)
+            .unwrap();
+
+        // Dynamic mark on the wooden door (mover 0) falls back to `hit` (red).
+        let door_mark = world::Mark::new(
+            "hit",
+            Vec3::new(1.5, 0.0, 1.4),
+            Vec3::NEG_X,
+            0.8,
+            0.0,
+            Some(0),
+        )
+        .unwrap();
+        scene
+            .place_mark(r.as_mut(), &assets, &door_mark, Duration::ZERO)
+            .unwrap();
+        assert_eq!(scene.mark_counts(), (1, 2));
+
+        let render_at = |r: &mut dyn Renderer, scene: &Scene, pose: Pose| {
+            let draws = scene.draws(None, &[], &[pose], Duration::ZERO);
+            let frame = Frame {
+                camera: cam,
+                area: None,
+                clear: [0.0; 3],
+                sky: None,
+                fog: None,
+                draws: &draws,
+                sprites: &[],
+                overlay: &Overlay::default(),
+                lights: &[],
+            };
+            r.render(&frame).unwrap();
+            r.capture().unwrap()
+        };
+
+        // Closed door: red mark is right in the middle of the picture.
+        let closed = render_at(r.as_mut(), &scene, Pose::HOME);
+        let center_closed = sample(&closed, [0.5, 0.5]);
+        assert!(
+            center_closed[0] > 140 && center_closed[0] > center_closed[2] + 60,
+            "{}: red door mark should appear at center when closed: {center_closed:?}",
+            backend.name
+        );
+
+        // Open door (+Y shift moves door to the left of the camera looking along +X):
+        // mark moves with the door to the left, and center now shows the plain wall!
+        let open_img = render_at(r.as_mut(), &scene, moved_pose);
+        let center_open = sample(&open_img, [0.5, 0.5]);
+        assert!(
+            center_open[0] < center_closed[0].saturating_sub(40),
+            "{}: door mark should leave center after door opens: closed={center_closed:?} open={center_open:?}",
+            backend.name
+        );
+        // Sample the shifted door position (left of center).
+        let moved_hit = (120..260).any(|px| {
+            let p = sample(&open_img, [px as f32 / 640.0, 0.5]);
+            p[0] > 140 && p[0] > p[1] + 60 && p[0] > p[2] + 60
+        });
+        assert!(
+            moved_hit,
+            "{}: red mark did not stay on the moved door",
+            backend.name
+        );
+
+        // Verify the blue surface-specific mark (`hit_metal` at y = +1.2, left of center)
+        // and the green fixed map mark (`sign` at y = -1.2, right of center) both rendered.
+        let saw_blue = (40..280).any(|px| {
+            let p = sample(&closed, [px as f32 / 640.0, 0.48]);
+            p[2] > 140 && p[2] > p[0] + 60
+        });
+        assert!(
+            saw_blue,
+            "{}: surface-specific hit_metal mark was not drawn in blue",
+            backend.name
+        );
+        let saw_green = (360..600).any(|px| {
+            let p = sample(&closed, [px as f32 / 640.0, 0.48]);
+            p[1] > 140 && p[1] > p[0] + 60
+        });
+        assert!(
+            saw_green,
+            "{}: fixed map mark `sign` was not drawn in green",
+            backend.name
+        );
+
+        for (reference, current, label) in [
+            (&mut ref_closed, closed, "closed"),
+            (&mut ref_open, open_img, "open"),
+        ] {
+            match reference {
+                None => *reference = Some(current),
+                Some(ref_img) => {
+                    let diff = difference(ref_img, &current);
+                    assert!(
+                        diff < 0.5,
+                        "{} differed from reference by {diff:.2}% for marks ({label})",
+                        backend.name
+                    );
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn dynamic_marks_keep_the_global_limit_and_fade_the_oldest() {
+    let map_text = b"isotope-map 1
+ambient 140 140 140
+spawn at -3 0 1
+box min 2 -4 0 max 2.5 4 4 texture concrete
+mark sign at 2 0 1 facing -1 0 0 size 0.5";
+    let map = (map_text::FORMAT.parse)(map_text).unwrap();
+    let mut r = open(Some("soft")).unwrap();
+    let assets = Assets::new(vec![], Default::default(), None);
+    let mut scene = Scene::load(r.as_mut(), &map, &assets).unwrap();
+    const LIMIT: usize = 32;
+    scene.set_mark_limit(r.as_mut(), LIMIT);
+    assert_eq!(scene.mark_limit(), LIMIT);
+    assert_eq!(scene.mark_counts(), (1, 0));
+
+    // Stress test: rapidly place 500 dynamic marks across the wall.
+    for i in 0..500u32 {
+        let y = -3.0 + (i % 60) as f32 * 0.1;
+        let z = 0.5 + ((i / 60) % 10) as f32 * 0.25;
+        let mark =
+            world::Mark::new("scorch", Vec3::new(2.0, y, z), Vec3::NEG_X, 0.3, 0.0, None).unwrap();
+        let now = Duration::from_millis(u64::from(i) * 10);
+        scene.place_mark(r.as_mut(), &assets, &mark, now).unwrap();
+        let (fixed, dynamic) = scene.mark_counts();
+        assert_eq!(fixed, 1, "fixed map marks must never be evicted");
+        assert!(
+            dynamic <= LIMIT,
+            "dynamic mark count {dynamic} exceeded limit {LIMIT} at mark {i}"
+        );
+    }
+
+    // Oldest marks near the cap should fade smoothly over time and eventually vanish.
+    let before_fade = scene.oldest_mark_alpha().unwrap();
+    scene.step_marks(r.as_mut(), Duration::from_millis(500 * 10 + 1000));
+    let mid_fade = scene.oldest_mark_alpha().unwrap();
+    assert!(
+        mid_fade < before_fade,
+        "oldest mark did not fade: before={before_fade} mid={mid_fade}"
+    );
+    scene.step_marks(r.as_mut(), Duration::from_millis(500 * 10 + 3000));
+    assert!(
+        scene.mark_counts().1 < LIMIT,
+        "faded oldest marks should be removed and freed"
+    );
 }
 
 #[test]

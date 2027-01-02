@@ -107,6 +107,7 @@ fn draw(font: Option<Font>, texts: &[&str]) {
         sky: None,
         fog: None,
         draws: &[],
+        sprites: &[],
         overlay,
         lights: &[],
     };

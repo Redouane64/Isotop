@@ -25,6 +25,7 @@ pub mod item_file;
 pub mod items;
 mod keys;
 pub mod loading;
+pub mod marks;
 pub mod model;
 pub mod movers;
 mod moving_lights;
@@ -1056,6 +1057,7 @@ impl Client {
             clear: [0.0; 3],
             sky: None,
             draws: &[],
+            sprites: &[],
             overlay,
             lights: &[],
         };
@@ -1239,7 +1241,7 @@ impl Client {
             (Some(_), _) => 1.0,
             (None, loading) => loading.as_ref().map_or(0.0, Loading::progress),
         };
-        let (camera, draws, fog, sky, lights) = match (&mut game.scene, seen) {
+        let (camera, draws, sprites, fog, sky, lights) = match (&mut game.scene, seen) {
             (Some(scene), Some((eye, placement, own_figure))) => {
                 game.effects.follow(&mut game.session, now);
                 game.effects.draw_flash(&mut self.ui, screen, now);
@@ -1310,6 +1312,13 @@ impl Client {
                 scene.load_items(renderer.as_mut(), &self.assets, &figures)?;
                 game.flights.follow(&game.session, now);
                 scene.load_flights(renderer.as_mut(), &self.assets, &game.flights)?;
+                let incoming_marks = game.session.take_marks();
+                scene.load_marks(renderer.as_mut(), &self.assets, &incoming_marks, now)?;
+                scene.load_view_sprites(
+                    renderer.as_mut(),
+                    &self.assets,
+                    game.view_scripts.sprites(),
+                )?;
                 let item = own_figure.item.as_ref();
                 let (kick, tilt) = game.session.take_item_turns();
                 game.hands.use_item(kick, tilt);
@@ -1357,7 +1366,15 @@ impl Client {
                     }
                 }
                 let fog = scene.fog(camera.position);
-                (camera, draws, fog, scene.sky, scene.moving_lights())
+                let sprites = scene.sprites(Some(&view), game.view_scripts.sprites());
+                (
+                    camera,
+                    draws,
+                    sprites,
+                    fog,
+                    scene.sky,
+                    scene.moving_lights(),
+                )
             }
             _ => {
                 // Whoever still waits for the map hears and sees nothing.
@@ -1372,7 +1389,7 @@ impl Client {
                 let camera = scene::camera(Vec3::ZERO, 0.0, 0.0);
                 let fog = scene.and_then(|scene| scene.fog(camera.position));
                 let sky = scene.and_then(|scene| scene.sky);
-                (camera, Vec::new(), fog, sky, [].as_slice())
+                (camera, Vec::new(), Vec::new(), fog, sky, [].as_slice())
             }
         };
         let players = game.session.players();
@@ -1429,6 +1446,7 @@ impl Client {
             clear: [0.0; 3],
             sky,
             draws: &draws,
+            sprites: &sprites,
             overlay,
             lights,
         };

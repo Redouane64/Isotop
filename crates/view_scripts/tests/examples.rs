@@ -25,6 +25,7 @@ struct Example {
 
 struct After {
     shapes: Vec<Shape>,
+    sprites: Vec<view_scripts::WorldSprite>,
     sounds: Vec<String>,
     requests: Vec<String>,
     log: String,
@@ -202,6 +203,22 @@ end"#,
                 },
             };
             after.shapes == [wanted]
+        },
+    },
+    Example {
+        function: "draw_sprite",
+        code: r#"function draw()
+	-- A soft additive glow hovering above the player.
+	draw_sprite("glow", own_place() + vector.create(0, 0, 2), 0.8, nil, vector.create(255, 220, 160), 0.9, 1.5, "add")
+end"#,
+        works: |after| {
+            let [sprite] = &after.sprites[..] else {
+                return false;
+            };
+            sprite.picture == "glow"
+                && sprite.size == [0.8, 0.8]
+                && sprite.blend == view_scripts::SpriteBlend::Add
+                && (sprite.brightness - 1.5).abs() < 1e-5
         },
     },
     Example {
@@ -517,16 +534,19 @@ fn run(example: &Example) -> After {
             1000,
         )]),
     };
-    let (mut shapes, mut sounds, mut requests) = (Vec::new(), Vec::new(), Vec::new());
+    let (mut shapes, mut sprites, mut sounds, mut requests) =
+        (Vec::new(), Vec::new(), Vec::new(), Vec::new());
     let log = logged(|| {
         let mut scripts = scripts(&[example.code]);
         scripts.run(known, Duration::from_millis(2100));
         shapes = scripts.shapes().cloned().collect();
+        sprites = scripts.sprites().cloned().collect();
         sounds = scripts.take_sounds();
         requests = scripts.take_requests();
     });
     After {
         shapes,
+        sprites,
         sounds,
         requests: requests.iter().map(ToString::to_string).collect(),
         log,

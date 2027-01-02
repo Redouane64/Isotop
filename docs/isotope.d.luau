@@ -125,6 +125,18 @@ declare function debug_sphere(center: vector, radius: number, color: vector?, se
 --- For: view-scripts
 declare function draw_box(place: string, width: number, height: number, right: number?, down: number?, color: vector?, opacity: number?, corner: number?): ()
 
+--- Draws a flat picture in the 3D world that always faces the camera.
+--- @param picture Material or texture name: small letters, digits, `-` and `_`, at most 32
+--- @param at Where its middle is in the world
+--- @param size How wide it is in metres, from 0.05 to 100
+--- @param height How tall it is in metres, from 0.05 to 100. The same as `size` unless given
+--- @param color Red, green and blue from 0 to 255, as in maps. White unless given
+--- @param alpha How solid it is, from 0 to 1. 1 unless given
+--- @param brightness How bright it is, from 0 to 100. 1 unless given
+--- @param blend `alpha`, `add` or `multiply`. `alpha` unless given
+--- For: view-scripts
+declare function draw_sprite(picture: string, at: vector, size: number, height: number?, color: vector?, alpha: number?, brightness: number?, blend: string?): ()
+
 --- Writes on the screen, over what was drawn before. Keeps the distance from the edges that the texts of the server have. For longer texts, or several below each other, use `start_block`.
 --- @param place `top left`, `top`, `top right`, `middle`, `bottom left`, `bottom` or `bottom right`
 --- @param text At most 150 bytes in 6 lines
@@ -382,6 +394,16 @@ declare function path_shared(entity: Entity, path: string): number?
 --- @param entity Which one
 --- For: scripts
 declare function place(entity: Entity): vector
+
+--- Places a flat picture on a surface for every player to see, cut at its edges. If the surface has a material surface name such as `metal`, the client first tries `<picture>_<surface>` and otherwise uses `<picture>`. All scripts together can place 32 in a step.
+--- @param picture Material or texture name, such as `scorch` or `spray`: small letters, digits, `-` and `_`, at most 32
+--- @param at Where on the surface to place it
+--- @param surface Straight out of the surface, as from `trace`
+--- @param size Width and height in metres, from 0.02 to 20. 0.3 unless given
+--- @param entity Entity with shapes that the mark moves with, as from `trace`
+--- @param turn Turns the mark around `surface`, in degrees. 0 unless given
+--- For: scripts
+declare function place_mark(picture: string, at: vector, surface: vector, size: number?, entity: Entity?, turn: number?): ()
 
 --- Plays a sound of the project once, for every player near it. All scripts together can start 8 in a step, and more are left out.
 --- @param sound `alarm` for the file `sounds/alarm.wav`: small letters, digits, `-` and `_`, at most 32. Without the file there is silence

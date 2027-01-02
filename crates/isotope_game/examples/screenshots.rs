@@ -342,6 +342,7 @@ fn players(project: &str, folder: &Path) -> Result<(), Box<dyn Error>> {
         sky: scene.sky,
         fog: None,
         draws: &scene.draws(None, &posed, &movers, now),
+        sprites: &[],
         overlay: &Overlay::default(),
         lights: &[],
     })?;

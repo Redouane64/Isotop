@@ -102,6 +102,9 @@ pub fn describe(map: &Map, surfaces: &[Surface]) -> Vec<u8> {
         paths: _, // Nobody sees them.
         followers: _,
         models: _, // Those that cast shadows come at the end.
+        // Neither sprites nor marks change the light.
+        sprites: _,
+        marks: _,
     } = map;
     let mut bytes = Vec::new();
     let count = |bytes: &mut Vec<u8>, n: usize| bytes.extend((n as u64).to_le_bytes());
