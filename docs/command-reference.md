@@ -1332,7 +1332,7 @@ Read-only.
 | `moves[].actions` | a list of at most 16 items (each: text) | `[]` | Holds the keys of these actions that only the game knows, by their names in its controls. |
 | `moves[].until` | an object or null | `null` | The move ends as soon as this is so, but after `seconds` at the latest, which is 10 unless given. Meanwhile, the player stands or does what the rest of the move says. |
 | `moves[].until.entity` | text or null | `null` | The name of an entity. If several have it, one of them is enough. |
-| `moves[].until.is` | "activated" or "pressed" or "moved" or "rested" or "broke" or "failed" or "logged" or "removed" or "lit" or "dark" or null | `null` | What has to happen to the entity, as in the events of the result. |
+| `moves[].until.is` | "activated" or "pressed" or "moved" or "rested" or "broke" or "failed" or "logged" or "removed" or "lit" or "dark" or "sounding" or "silent" or null | `null` | What has to happen to the entity, as in the events of the result. |
 | `moves[].until.from_now` | true or false | `false` | Only counts what happens to the entity after this move began. Otherwise it is enough if it happened at any time in this game. |
 | `moves[].until.property` | text from 1 to 64 characters or null | optional | A property of the entity, whose value is compared with `equals`, `above` or `below`. |
 | `moves[].until.equals` | true or false or a number or text or null | optional | The property has this value: a number, `true`, `false` or a text. |
@@ -1363,7 +1363,7 @@ Read-only.
 | `players[].moves[].actions` | a list of at most 16 items (each: text) | `[]` | Holds the keys of these actions that only the game knows, by their names in its controls. |
 | `players[].moves[].until` | an object or null | `null` | The move ends as soon as this is so, but after `seconds` at the latest, which is 10 unless given. Meanwhile, the player stands or does what the rest of the move says. |
 | `players[].moves[].until.entity` | text or null | `null` | The name of an entity. If several have it, one of them is enough. |
-| `players[].moves[].until.is` | "activated" or "pressed" or "moved" or "rested" or "broke" or "failed" or "logged" or "removed" or "lit" or "dark" or null | `null` | What has to happen to the entity, as in the events of the result. |
+| `players[].moves[].until.is` | "activated" or "pressed" or "moved" or "rested" or "broke" or "failed" or "logged" or "removed" or "lit" or "dark" or "sounding" or "silent" or null | `null` | What has to happen to the entity, as in the events of the result. |
 | `players[].moves[].until.from_now` | true or false | `false` | Only counts what happens to the entity after this move began. Otherwise it is enough if it happened at any time in this game. |
 | `players[].moves[].until.property` | text from 1 to 64 characters or null | optional | A property of the entity, whose value is compared with `equals`, `above` or `below`. |
 | `players[].moves[].until.equals` | true or false or a number or text or null | optional | The property has this value: a number, `true`, `false` or a text. |
@@ -1382,7 +1382,7 @@ Read-only.
 | `rules` | an object (each value: true or false or a number or text) | `{}` | The rules of the server, which its owner sets and the scripts of the game read: for each name a number, `true`, `false` or a text, as in the settings of a server. Up to 256, and none unless given. |
 | `events` | an object | optional | Which of the events come back. The first 100 unless given. |
 | `events.of` | a list of at most 32 items (each: text) | `[]` | Only what these entities did, by their names, or by their types for all of a type. Everything unless given. |
-| `events.what` | a list (each: "activated" or "pressed" or "moved" or "rested" or "broke" or "failed" or "logged" or "removed" or "lit" or "dark") | `[]` | Only these kinds, as in `what`. All unless given. |
+| `events.what` | a list (each: "activated" or "pressed" or "moved" or "rested" or "broke" or "failed" or "logged" or "removed" or "lit" or "dark" or "sounding" or "silent") | `[]` | Only these kinds, as in `what`. All unless given. |
 | `events.limit` | a whole number from 0 to 1000 or null | `null` | How many at most. 100 unless given. |
 | `events.newest` | true or false | `false` | The last ones instead of the first. |
 | `places_of` | a list of at most 32 items (each: text) | `[]` | Names of entities whose places at the end of the game are wanted, in `places`. |
@@ -1445,12 +1445,12 @@ Read-only.
 | `players[].left` | a number or null | When the player left, if they did. |
 | `events` | a list (each: an object) | What entities did, in the order of time. The first 100, unless `events` in the input chooses others. |
 | `events[].seconds` | a number | How long after the player appeared. 0 for what happened before. |
-| `events[].what` | "activated" or "pressed" or "moved" or "rested" or "broke" or "failed" or "logged" or "removed" or "lit" or "dark" | What the entity did. |
+| `events[].what` | "activated" or "pressed" or "moved" or "rested" or "broke" or "failed" or "logged" or "removed" or "lit" or "dark" or "sounding" or "silent" | What the entity did. |
 | `events[].name` | text or null | Its name, if it has one. |
 | `events[].type` | text | Its type. |
 | `events[].line` | a whole number of at least 0 or null | Its line in the map. Not known for what a script made. |
 | `events[].offset` | a list of 3 items (each: a number) or null | How far it is from where the map puts it, in metres, when it began to move or came to rest. |
-| `events[].message` | text or null | Why it failed, what its script wrote, or how its lights shine if they flicker. |
+| `events[].message` | text or null | Why it failed, what its script wrote, how its lights shine if they flicker, or what sounds and how loud, from 0 to 1. |
 | `events[].player` | text or null | Who used, touched, struck or started it last, themselves or through a link. Only with several players. |
 | `event_count` | a whole number of at least 0 | How many events there were, also those that the input did not ask for. |
 | `events_left_out` | a whole number of at least 0 | How many events the input asked for that are not listed. |
@@ -1551,7 +1551,7 @@ Changes the project.
 | `players[].moves[].actions` | a list of at most 16 items (each: text) | `[]` | Holds the keys of these actions that only the game knows, by their names in its controls. |
 | `players[].moves[].until` | an object or null | `null` | The move ends as soon as this is so, but after `seconds` at the latest, which is 10 unless given. Meanwhile, the player stands or does what the rest of the move says. |
 | `players[].moves[].until.entity` | text or null | `null` | The name of an entity. If several have it, one of them is enough. |
-| `players[].moves[].until.is` | "activated" or "pressed" or "moved" or "rested" or "broke" or "failed" or "logged" or "removed" or "lit" or "dark" or null | `null` | What has to happen to the entity, as in the events of the result. |
+| `players[].moves[].until.is` | "activated" or "pressed" or "moved" or "rested" or "broke" or "failed" or "logged" or "removed" or "lit" or "dark" or "sounding" or "silent" or null | `null` | What has to happen to the entity, as in the events of the result. |
 | `players[].moves[].until.from_now` | true or false | `false` | Only counts what happens to the entity after this move began. Otherwise it is enough if it happened at any time in this game. |
 | `players[].moves[].until.property` | text from 1 to 64 characters or null | optional | A property of the entity, whose value is compared with `equals`, `above` or `below`. |
 | `players[].moves[].until.equals` | true or false or a number or text or null | optional | The property has this value: a number, `true`, `false` or a text. |
@@ -1578,7 +1578,7 @@ Changes the project.
 | `also[].player` | text or null | `null` | With several players, whose eyes the picture is from, or whom the camera of the game follows. The first one unless given. |
 | `also[].menu` | text or null | `null` | A menu of the project that is open over the game in this picture, such as pause for the file menus/pause.toml. It shows the players and messages of the game. |
 | `size` | a list of 2 items (each: a whole number from 100 to 4096) | `[1280,720]` | Width and height of every picture in pixels. 1280 and 720 unless given. All pictures of a call together have at most 4096 x 4096 pixels. |
-| `show` | a list of at most 16 items (each: text) | `[]` | Draws lines and labels for what nobody sees in the game: collision (what players bump into), hitboxes (where lines hit the player: red is the head, orange the chest, yellow the stomach, green the arms and blue the legs), skeletons (the bones of the player), triggers (areas that do something to whoever enters them), sounds (where they began in the last seconds), lights, paths, aim (how the server judged what players aimed at) and scripts (what the scripts draw). Modules can add others. A game runs for a fraction of a second first, and hitboxes and skeletons need a picture that the player is in. |
+| `show` | a list of at most 16 items (each: text) | `[]` | Draws lines and labels for what nobody sees in the game: collision (what players bump into), hitboxes (where lines hit the player: red is the head, orange the chest, yellow the stomach, green the arms and blue the legs), skeletons (the bones of the player), triggers (areas that do something to whoever enters them), sounds (where they began in the last seconds, those that go on and their areas), lights, paths, aim (how the server judged what players aimed at) and scripts (what the scripts draw). Modules can add others. A game runs for a fraction of a second first, and hitboxes and skeletons need a picture that the player is in. |
 | `time` | a number from 0.0 to 3600.0 | `0.0` | How many seconds textures have been scrolling when the moves start. |
 | `renderer` | text or null | `null` | The only renderer to use, such as soft, which needs no graphics card. The one in machine.toml unless given, or else the first that works. |
 | `quality` | "preview" or "full" | `"full"` | How to calculate the light: full, as the game shows it, or preview, which is coarse and much faster. |
