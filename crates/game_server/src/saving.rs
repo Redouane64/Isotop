@@ -3,24 +3,21 @@
 
 //! Players who go on where they were: in a saved game, or on another map.
 //!
-//! A saved server is a version, a list of players, the entities that can change lights
-//! and forces, the bodies that fall or lie, and the world. Every number is little-endian.
-//! The present game has one player at most in it.
+//! `save_format` says what is in a saved game, and the world fills in most of it. Here the
+//! player gets their place and their item, and the map what tells it apart.
 
 use crate::falling::Falling;
-use crate::lamps::Switches;
 use crate::{ItemLuggage, Player, Server, Start};
 use glam::Vec3;
 use item_scripts::{MAX_VALUES, Turn};
-use map_api::{MAX_FLOWS, MAX_SWITCHED};
 use physics_api::{Bounds, PlayerState};
 use recordings::Event;
-use std::collections::BTreeMap;
+use save_format as file;
+use std::collections::{BTreeMap, HashMap};
 use std::f32::consts::FRAC_PI_2;
 use std::fmt;
 use world::{EntityId, Item, MAX_PUSH, PlayerId, Value};
 
-const VERSION: u32 = 6;
 /// How far a player can be from the middle of the map, also while they fall out of it.
 const FURTHEST: f32 = 3.0 * map_api::MAX_COORDINATE;
 /// A player this far inside a shape, in metres, is not stuck, only badly rounded.
@@ -33,8 +30,13 @@ pub enum SaveError {
     SeveralPlayers,
     /// The server has already run, or expects a player.
     NotNew,
-    /// The bytes are not what a server saved.
+    /// This is not what a server saved.
     Damaged(&'static str),
+    /// Nor are these bytes.
+    Unreadable(file::Error),
+    /// Whoever made the map gave it another [number](map_api::Map::saves) since, so a game
+    /// that was saved before can't go on there.
+    StartsAnew,
     World(world::Error),
 }
 
@@ -44,6 +46,8 @@ impl fmt::Display for SaveError {
             Self::SeveralPlayers => f.write_str("this only works for someone who plays alone"),
             Self::NotNew => f.write_str("this only works before a game has begun"),
             Self::Damaged(why) => write!(f, "can't restore a saved game: {why}"),
+            Self::Unreadable(why) => write!(f, "can't restore a saved game: {why}"),
+            Self::StartsAnew => f.write_str("its map has changed too much since"),
             Self::World(error) => error.fmt(f),
         }
     }
@@ -113,245 +117,192 @@ impl Newcomer {
         }
     }
 
-    /// The world saves what they use.
-    fn write(&self, bytes: &mut Vec<u8>) {
+    /// The world knows the rest.
+    fn write(&self, server: &Server, saved: &mut file::Player) {
         let state = &self.state;
-        let numbers = [state.position, state.velocity].map(|vector| vector.to_array());
-        for number in numbers.concat().iter().chain(&[self.yaw, self.pitch]) {
-            bytes.extend(number.to_le_bytes());
-        }
-        bytes.extend(self.walk.map(|speed| speed as u8));
-        let flags = [
-            state.on_ground,
-            state.ducked,
-            state.jump_held,
-            state.off_ladder,
-            self.use_held,
-        ];
-        bytes.extend(flags.map(u8::from));
-        bytes.push(self.item.is_some().into());
-        if let Some(item) = &self.item {
-            item.write(bytes);
-        }
+        *saved = file::Player {
+            position: state.position.to_array(),
+            velocity: state.velocity.to_array(),
+            yaw: self.yaw,
+            pitch: self.pitch,
+            walk: self.walk,
+            on_ground: state.on_ground,
+            ducked: state.ducked,
+            jump_held: state.jump_held,
+            off_ladder: state.off_ladder,
+            use_held: self.use_held,
+            item: self.item.as_ref().map(|item| item.write(server)),
+            uses: saved.uses,
+            holds: saved.holds.take(),
+            controls: saved.controls.take(),
+            texts: std::mem::take(&mut saved.texts),
+        };
     }
 
-    fn read(r: &mut &[u8], id: PlayerId) -> Result<Self, SaveError> {
-        let mut numbers = [0.0; 8];
-        for number in &mut numbers {
-            *number = f32::from_le_bytes(take(r)?);
-        }
-        let walk = take::<2>(r)?.map(|speed| speed as i8);
-        let mut flags = [false; 5];
-        for flag in &mut flags {
-            *flag = take_bool(r)?;
-        }
-        let [x, y, z, east, north, up, yaw, pitch] = numbers;
-        let (position, velocity) = (Vec3::new(x, y, z), Vec3::new(east, north, up));
+    fn read(saved: &file::Player, server: &Server, id: PlayerId) -> Result<Self, SaveError> {
+        let new = Self {
+            id,
+            state: PlayerState {
+                position: saved.position.into(),
+                velocity: saved.velocity.into(),
+                on_ground: saved.on_ground,
+                ducked: saved.ducked,
+                jump_held: saved.jump_held,
+                off_ladder: saved.off_ladder,
+            },
+            yaw: saved.yaw,
+            pitch: saved.pitch,
+            walk: saved.walk,
+            use_held: saved.use_held,
+            using: None,
+            item: None,
+        };
+        let state = &new.state;
         // False for what is not a number.
-        let is_right = position.abs().cmple(Vec3::splat(FURTHEST)).all()
-            && velocity.abs().cmple(Vec3::splat(MAX_PUSH)).all()
-            && yaw.is_finite()
-            && pitch.abs() <= FRAC_PI_2
-            && !walk.contains(&i8::MIN);
+        let is_right = state.position.abs().cmple(Vec3::splat(FURTHEST)).all()
+            && state.velocity.abs().cmple(Vec3::splat(MAX_PUSH)).all()
+            && new.yaw.is_finite()
+            && new.pitch.abs() <= FRAC_PI_2
+            && !new.walk.contains(&i8::MIN);
         if !is_right {
             return Err(SaveError::Damaged("a player is where nobody can be"));
         }
-        let [on_ground, ducked, jump_held, off_ladder, use_held] = flags;
-        let item = match take_bool(r)? {
-            true => Some(ItemLuggage::read(r)?),
-            false => None,
-        };
-        Ok(Self {
-            id,
-            state: PlayerState {
-                position,
-                velocity,
-                on_ground,
-                ducked,
-                jump_held,
-                off_ladder,
-            },
-            yaw,
-            pitch,
-            walk,
-            use_held,
-            using: None,
-            item,
-        })
+        let item = saved.item.as_ref();
+        let item = item
+            .map(|item| ItemLuggage::read(item, server))
+            .transpose()?;
+        Ok(Self { item, ..new })
     }
 }
 
 impl ItemLuggage {
-    fn write(&self, bytes: &mut Vec<u8>) {
-        write_name(&self.item, bytes);
-        bytes.push(self.values.len() as u8);
-        for (name, value) in &self.values {
-            write_name(name, bytes);
-            bytes.extend(value.to_le_bytes());
+    fn write(&self, server: &Server) -> file::Item {
+        let names = |held: u16| {
+            let names = server.world.actions().iter().enumerate();
+            let names =
+                names.filter(|(bit, _)| held.checked_shr(*bit as u32).unwrap_or(0) & 1 == 1);
+            names.map(|(_, name)| name.clone()).collect()
+        };
+        file::Item {
+            name: self.item.clone(),
+            values: self.values.iter().cloned().collect(),
+            tilt_up: self.tilt.up,
+            tilt_left: self.tilt.left,
+            age: self.age,
+            late: self.late,
+            held: names(self.held),
+            blocked: names(self.blocked),
         }
-        bytes.extend(self.tilt.up.to_le_bytes());
-        bytes.extend(self.tilt.left.to_le_bytes());
-        bytes.extend(self.age.to_le_bytes());
-        bytes.push(self.late);
-        bytes.extend(self.held.to_le_bytes());
-        bytes.extend(self.blocked.to_le_bytes());
     }
 
-    fn read(r: &mut &[u8]) -> Result<Self, SaveError> {
-        let item = take_name(r, Item::MAX_NAME)?;
-        let [count] = take(r)?;
-        if usize::from(count) > MAX_VALUES {
+    /// Without the keys of actions that the game no longer has.
+    fn read(saved: &file::Item, server: &Server) -> Result<Self, SaveError> {
+        if saved.values.len() > MAX_VALUES {
             return Err(SaveError::Damaged("an item has too many numbers"));
         }
-        let mut values = Vec::new();
-        for _ in 0..count {
-            let name = take_name(r, item_scripts::MAX_NAME)?;
-            let value = f32::from_le_bytes(take(r)?);
-            if !value.is_finite() {
-                return Err(SaveError::Damaged("a number of an item is none"));
-            }
-            values.push((name, value));
+        let mut names = saved.values.keys();
+        if !world::is_name(&saved.name, Item::MAX_NAME)
+            || !names.all(|name| world::is_name(name, item_scripts::MAX_NAME))
+        {
+            return Err(SaveError::Damaged("something has no real name"));
+        }
+        if !saved.values.values().all(|value| value.is_finite()) {
+            return Err(SaveError::Damaged("a number of an item is none"));
         }
         let tilt = Turn {
-            up: f32::from_le_bytes(take(r)?),
-            left: f32::from_le_bytes(take(r)?),
+            up: saved.tilt_up,
+            left: saved.tilt_left,
         };
         if !tilt.is_possible() {
             return Err(SaveError::Damaged("an item is turned too far"));
         }
-        Ok(Self {
-            item,
-            values,
-            tilt,
-            age: u32::from_le_bytes(take(r)?),
-            late: take::<1>(r)?[0],
-            held: u16::from_le_bytes(take(r)?),
-            blocked: u16::from_le_bytes(take(r)?),
-        })
-    }
-}
-
-/// Entities keep their ids in a saved world.
-impl Switches {
-    fn write(&self, bytes: &mut Vec<u8>) {
-        bytes.push(self.0.len() as u8);
-        for id in &self.0 {
-            bytes.push(id.is_some().into());
-            if let Some(id) = id {
-                bytes.extend(id.to_bits().to_le_bytes());
-            }
-        }
-    }
-
-    fn read(r: &mut &[u8], most: usize) -> Result<Self, SaveError> {
-        let [count] = take(r)?;
-        if usize::from(count) > most {
-            return Err(SaveError::Damaged("it has too many switches"));
-        }
-        let id = |_| {
-            Ok(match take_bool(r)? {
-                true => Some(EntityId::from_bits(u64::from_le_bytes(take(r)?))),
-                false => None,
+        let actions = server.world.actions().iter().enumerate();
+        let bits = |names: &[String]| {
+            let held = actions.clone().filter(|(_, name)| names.contains(name));
+            held.fold(0, |bits, (bit, _)| {
+                bits | 1u16.checked_shl(bit as u32).unwrap_or(0)
             })
         };
-        (0..count).map(id).collect::<Result<_, _>>().map(Self)
+        Ok(Self {
+            item: saved.name.clone(),
+            values: saved.values.clone().into_iter().collect(),
+            tilt,
+            age: saved.age,
+            late: saved.late,
+            held: bits(&saved.held),
+            blocked: bits(&saved.blocked),
+        })
     }
-}
-
-/// The length of every name is limited.
-fn write_name(name: &str, bytes: &mut Vec<u8>) {
-    bytes.push(name.len() as u8);
-    bytes.extend(name.as_bytes());
-}
-
-fn take_name(r: &mut &[u8], max: usize) -> Result<String, SaveError> {
-    let [length] = take(r)?;
-    let name = r.split_at_checked(length.into());
-    let (name, rest) = name.ok_or(SaveError::Damaged("it is cut off"))?;
-    *r = rest;
-    let name = str::from_utf8(name).ok();
-    let name = name.filter(|name| world::is_name(name, max));
-    Ok(name
-        .ok_or(SaveError::Damaged("something has no real name"))?
-        .into())
-}
-
-pub(crate) fn take_bool(bytes: &mut &[u8]) -> Result<bool, SaveError> {
-    match take(bytes)? {
-        [0] => Ok(false),
-        [1] => Ok(true),
-        _ => Err(SaveError::Damaged("a yes or no is neither")),
-    }
-}
-
-pub(crate) fn take<const N: usize>(bytes: &mut &[u8]) -> Result<[u8; N], SaveError> {
-    let split = bytes.split_first_chunk();
-    let (first, rest) = split.ok_or(SaveError::Damaged("it is cut off"))?;
-    *bytes = rest;
-    Ok(*first)
 }
 
 impl Server {
     /// The whole game, for [`restore`](Self::restore): the world, and the player if
     /// one plays. It says nothing about their computer, and leaves out what logic keeps
     /// with [`World::keep`](world::World::keep).
-    pub fn save(&self) -> Result<Vec<u8>, SaveError> {
+    pub fn save(&self) -> Result<file::State, SaveError> {
         let player = self.lone_player()?;
-        let mut bytes = Vec::new();
-        bytes.extend(VERSION.to_le_bytes());
-        bytes.extend(u32::from(player.is_some()).to_le_bytes());
-        if let Some(player) = &player {
-            player.write(&mut bytes);
-        }
-        self.lamps.write(&mut bytes);
-        self.flows.write(&mut bytes);
-        self.falling.write(&mut bytes);
         let players: Vec<_> = player.iter().map(|p| (p.id, p.using)).collect();
-        bytes.extend(self.world.save_with(&players));
-        Ok(bytes)
+        let mut state = self.world.save_with(&players);
+        state.map.checksum = self.map_checksum;
+        state.map.saves = self.map_saves;
+        for (player, saved) in player.iter().zip(&mut state.players) {
+            player.write(self, saved);
+        }
+        state.bodies = file::Apart(self.falling.write());
+        Ok(state)
     }
 
-    /// Goes on from what [`save`](Self::save) returned. This server must be new, and of
-    /// the same map or almost. The world then waits for the first who joins, and who
-    /// takes over everything from the saved player. If that one would now be inside a
-    /// shape, they appear at a spawn. The numbers of an item that its script doesn't have
-    /// when the player joins are left out. If this fails, nothing changes.
+    /// Goes on from what [`save`](Self::save) returned. This server must be new, and of the
+    /// same map or a later version of it: see [`World::restore`](world::World::restore). The
+    /// world then waits for the first who joins, and who takes over everything from the saved
+    /// player. If that one would now be inside a shape, they appear at a spawn. The numbers of
+    /// an item that its script doesn't have when the player joins are left out. Set the
+    /// actions before. If this fails, nothing changes.
     ///
-    /// The bytes can come from a stranger.
-    pub fn restore(&mut self, saved: &[u8]) -> Result<(), SaveError> {
+    /// Returns whether something about the map or its entities is not as it was. The state
+    /// can come from a stranger.
+    pub fn restore(&mut self, saved: &file::State) -> Result<bool, SaveError> {
         self.check_new()?;
-        let mut r = saved;
-        if u32::from_le_bytes(take(&mut r)?) != VERSION {
-            return Err(SaveError::Damaged("it is from another version"));
+        if saved.map.saves != self.map_saves {
+            return Err(SaveError::StartsAnew);
         }
         let id = PlayerId::from_bits(self.joined + 1);
-        let player = match u32::from_le_bytes(take(&mut r)?) {
-            0 => None,
-            1 => Some(Newcomer::read(&mut r, id)?),
+        let player = match &saved.players[..] {
+            [] => None,
+            [player] => Some(Newcomer::read(player, self, id)?),
             _ => return Err(SaveError::SeveralPlayers),
         };
-        let lamps = Switches::read(&mut r, MAX_SWITCHED)?;
-        let flows = Switches::read(&mut r, MAX_FLOWS)?;
-        let ragdolls = Falling::read(&mut r, player.is_some())?;
+        let ragdolls = Falling::read(&saved.bodies.0, player.is_some());
+        let before: Vec<EntityId> = self.world.ids_from_map().map(|(_, id)| id).collect();
         let ids: Vec<PlayerId> = player.iter().map(|player| player.id).collect();
-        let using = self.world.restore_with(r, &ids).map_err(SaveError::World)?;
+        let is_same = saved.map.checksum == self.map_checksum;
+        let restored = self.world.restore_with(saved, &ids, is_same);
+        let restored = restored.map_err(SaveError::World)?;
         self.tick = self.world.tick();
         self.movers.restore(&self.world);
-        // What the save lacks stays as the map says.
-        for (switches, saved) in [(&mut self.lamps, lamps), (&mut self.flows, flows)] {
-            switches.0.fill(None);
-            for (switch, saved) in switches.0.iter_mut().zip(saved.0) {
-                *switch = saved;
+        let now = self.world.ids_from_map().map(|(_, id)| id);
+        let now: HashMap<EntityId, EntityId> = before.into_iter().zip(now).collect();
+        for switches in [&mut self.lamps, &mut self.flows] {
+            for id in switches.0.iter_mut().flatten() {
+                *id = now.get(id).copied().unwrap_or(*id);
             }
         }
         self.flows
             .apply(&self.world, self.physics.borrow_mut().as_mut());
-        self.recorder.add(|| Event::Restored(saved.into()));
+        self.record_restored(saved);
+        let has_changed = !is_same || restored.has_changed;
         let has_fallen = self.restore_ragdolls(ragdolls, ids.first().copied());
         let Some(mut player) = player else {
-            return Ok(());
+            return Ok(has_changed);
         };
-        player.using = using.into_iter().flatten().next();
+        player.using = restored.using.into_iter().flatten().next();
+        let control = saved.players[0].controls.as_ref();
+        if let Some([yaw, pitch]) = control.and_then(|control| control.before)
+            && self.world.controlled(player.id).is_none()
+        {
+            // What they controlled is gone.
+            (player.yaw, player.pitch) = (yaw, pitch);
+        }
         if !has_fallen && self.is_stuck(&player.state) {
             tracing::warn!("the saved player would be inside a shape, so they start anew");
             let start = self.choose_spawn();
@@ -359,7 +310,14 @@ impl Server {
             (player.yaw, player.pitch) = (start.yaw, start.pitch);
         }
         self.expect(player);
-        Ok(())
+        Ok(has_changed)
+    }
+
+    fn record_restored(&mut self, saved: &file::State) {
+        self.recorder.add(|| {
+            // One that is too large could not be saved either. A replay then says so.
+            Event::Restored(file::encode(saved).unwrap_or_default())
+        });
     }
 
     /// What goes along when the game moves to another map.
@@ -424,7 +382,7 @@ impl Server {
         self.expect(newcomer);
         // Only a player alone can arrive.
         if let Ok(saved) = self.save() {
-            self.recorder.add(|| Event::Restored(saved));
+            self.record_restored(&saved);
             let next = self.next_spawn as u16;
             self.recorder.add(|| Event::NextSpawn(next));
         }

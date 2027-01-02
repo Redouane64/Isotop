@@ -4,9 +4,8 @@
 //! Players who have gone limp, and bodies left behind: what logic asks for, where they all
 //! are, and how they go on in a saved game.
 
-use crate::saving::{take, take_bool};
 use crate::tumbling::{self, Tumbling};
-use crate::{Player, SaveError, Server, find_ridden};
+use crate::{Player, Server, find_ridden};
 use animations::Ground;
 use game_shared::gait::{Animations, Stride};
 use game_shared::protocol::{MAX_BODIES, SeenBody, SmallTurn};
@@ -16,6 +15,7 @@ use hitboxes::Body;
 use map_api::{MAX_COORDINATE, Map};
 use physics_api::{Bounds, Physics, PlayerState, Pose};
 use rigid_api::{Around, Assembly, AssemblyId, Backend, MAX_PARTS, Moving, Place, Rigid, Solid};
+use save_format::BodyPart;
 use std::collections::BTreeMap;
 use std::hash::Hasher;
 use std::sync::Arc;
@@ -250,80 +250,67 @@ impl Falling {
         }
     }
 
-    /// Of the saved game of someone who plays alone.
-    pub fn write(&self, bytes: &mut Vec<u8>) {
-        bytes.push(self.ragdolls.len() as u8);
-        for ragdoll in &self.ragdolls {
-            bytes.push(ragdoll.of.is_some().into());
-            bytes.extend(ragdoll.left.to_le_bytes());
-            bytes.push(ragdoll.parts.len() as u8);
-            for Moving {
-                place,
-                velocity,
-                spin,
-            } in &ragdoll.parts
-            {
-                let numbers = [place.position, *velocity, *spin].map(|v| v.to_array());
-                let turn = place.turn.to_array();
-                for number in numbers.concat().iter().chain(&turn) {
-                    bytes.extend(number.to_le_bytes());
-                }
-            }
-        }
+    /// For the saved game of someone who plays alone.
+    pub fn write(&self) -> Vec<save_format::Body> {
+        let bodies = self.ragdolls.iter().map(|ragdoll| save_format::Body {
+            is_player: ragdoll.of.is_some(),
+            left: ragdoll.left,
+            parts: (ragdoll.parts.iter())
+                .map(|part| BodyPart {
+                    position: part.place.position.to_array(),
+                    turn: part.place.turn.to_array(),
+                    velocity: part.velocity.to_array(),
+                    spin: part.spin.to_array(),
+                })
+                .collect(),
+        });
+        bodies.collect()
     }
 
-    /// At most one of them is the player, if there is one.
-    pub fn read(r: &mut &[u8], has_player: bool) -> Result<Vec<SavedRagdoll>, SaveError> {
-        let [count] = take(r)?;
+    /// At most one of them is the player, if there is one. Those that can't be are left out.
+    pub fn read(saved: &[save_format::Body], has_player: bool) -> Vec<SavedRagdoll> {
+        let most = MAX_LEFT_SECONDS as u32 * TICKS_PER_SECOND;
         let mut room = [MAX_LEFT, usize::from(has_player)];
         let mut ragdolls = Vec::new();
-        for _ in 0..count {
-            let is_player = take_bool(r)?;
-            let room = &mut room[usize::from(is_player)];
-            *room = (room.checked_sub(1)).ok_or(SaveError::Damaged("it has too many bodies"))?;
-            let left = u32::from_le_bytes(take(r)?);
-            let [count] = take(r)?;
-            let most = MAX_LEFT_SECONDS as u32 * TICKS_PER_SECOND;
-            if left > most || !(1..=MAX_PARTS).contains(&usize::from(count)) {
-                return Err(SaveError::Damaged("a body can't be like that"));
-            }
-            let parts = (0..count).map(|_| read_part(r));
+        for body in saved {
+            let room = &mut room[usize::from(body.is_player)];
+            let is_right = body.left <= most && (1..=MAX_PARTS).contains(&body.parts.len());
+            let parts: Option<_> = body.parts.iter().map(read_part).collect();
+            let (Some(parts), Some(less), true) = (parts, room.checked_sub(1), is_right) else {
+                tracing::warn!("a body in the saved game can't be like that, so it is gone");
+                continue;
+            };
+            *room = less;
             ragdolls.push(SavedRagdoll {
-                is_player,
-                left,
-                parts: parts.collect::<Result<_, _>>()?,
+                is_player: body.is_player,
+                left: body.left,
+                parts,
             });
+            if ragdolls.len() == MAX_BODIES {
+                break;
+            }
         }
-        Ok(ragdolls)
+        ragdolls
     }
 }
 
-fn read_part(r: &mut &[u8]) -> Result<Moving, SaveError> {
-    let mut numbers = [0.0; 13];
-    for number in &mut numbers {
-        *number = f32::from_le_bytes(take(r)?);
-    }
-    let vector = |i: usize| Vec3::new(numbers[i], numbers[i + 1], numbers[i + 2]);
-    let turn = Quat::from_xyzw(numbers[9], numbers[10], numbers[11], numbers[12]);
+fn read_part(saved: &BodyPart) -> Option<Moving> {
     let place = Place {
-        position: vector(0),
-        turn,
+        position: saved.position.into(),
+        turn: Quat::from_array(saved.turn),
     };
+    let (velocity, spin) = (Vec3::from(saved.velocity), Vec3::from(saved.spin));
     // Far more than any part reaches beyond the end of the world. False for what is no number.
-    let is_right = place
-        .position
-        .abs()
-        .cmple(Vec3::splat(3.0 * MAX_COORDINATE))
-        .all()
-        && (turn.length_squared() - 1.0).abs() < 1e-3
-        && numbers.iter().all(|number| number.is_finite());
-    is_right
-        .then_some(Moving {
-            place,
-            velocity: vector(3),
-            spin: vector(6),
-        })
-        .ok_or(SaveError::Damaged("a body is where none can be"))
+    let furthest = Vec3::splat(3.0 * MAX_COORDINATE);
+    let is_right = place.position.abs().cmple(furthest).all()
+        && (place.turn.length_squared() - 1.0).abs() < 1e-3
+        && velocity.is_finite()
+        && spin.is_finite();
+    is_right.then_some(Moving {
+        place,
+        velocity,
+        spin,
+    })
 }
 
 impl Ragdoll {

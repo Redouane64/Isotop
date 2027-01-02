@@ -364,6 +364,8 @@ pub struct Server {
     name: String,
     map_name: String,
     map_checksum: u64,
+    /// See [`Map::saves`](map_api::Map::saves).
+    map_saves: u32,
     /// Of the entities of the map.
     types: Arc<Types>,
     /// Makes tokens that nobody else can.
@@ -429,7 +431,7 @@ impl Server {
         create_entities(&mut world, config.map);
         let shared: SharedPhysics = Rc::new(RefCell::new((physics.create)(config.map)));
         world.set_physics(shared.clone());
-        let flows = Switches::new(&world, config.map, config.map.flows());
+        let flows = Switches::new(&world, config.map.flows());
         // Who switches them says only in the first step how strong they are. Until then they move
         // nothing.
         let strength = |id: &Option<EntityId>| if id.is_some() { 0.0 } else { 1.0 };
@@ -449,7 +451,7 @@ impl Server {
         Ok(Self {
             movers: Movers::new(&world),
             falling: Falling::default(),
-            lamps: Switches::new(&world, config.map, config.map.switched()),
+            lamps: Switches::new(&world, config.map.switched()),
             flows,
             lights: Lights::default(),
             sounds: Sounds::default(),
@@ -471,6 +473,7 @@ impl Server {
             name: String::new(),
             map_name: config.map_name,
             map_checksum: config.map_checksum,
+            map_saves: config.map.saves,
             types: Arc::new(Types::of(config.map)),
             secret,
             players: (0..config.max_players).map(|_| None).collect(),

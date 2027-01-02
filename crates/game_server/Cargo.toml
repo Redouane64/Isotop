@@ -26,6 +26,7 @@ paths.workspace = true
 physics_api.workspace = true
 recordings.workspace = true
 rigid_api.workspace = true
+save_format.workspace = true
 script_api.workspace = true
 siphasher.workspace = true
 tracing.workspace = true

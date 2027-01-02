@@ -268,7 +268,15 @@ impl<'a> Restorer<'a> {
             };
             let entity_type = &world.types.list[index];
             let properties = kind.properties.iter();
-            let properties = properties.map(|name| entity_type.index_of(name).ok());
+            let properties = properties.map(|name| {
+                let place = entity_type.index_of(name).ok();
+                if place.is_none() {
+                    changes.add("a type of entities no longer has a property", || {
+                        called(&kind.name, name)
+                    });
+                }
+                place
+            });
             Some(Kind {
                 index,
                 properties: properties.collect(),
@@ -371,7 +379,7 @@ impl<'a> Restorer<'a> {
             let kind = self.kinds.get(entity.kind as usize);
             let kind = kind.ok_or(Error::BadSave("the type of an entity is missing"))?;
             let type_name = &self.saved.types[entity.kind as usize].name;
-            if *origin == Origin::Gone {
+            if *origin == Origin::Gone && kind.is_some() {
                 self.changes.add("the map no longer has an entity", || {
                     called(type_name, &entity.name)
                 });

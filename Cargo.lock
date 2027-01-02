@@ -1496,6 +1496,7 @@ dependencies = [
  "recordings",
  "rigid_api",
  "rigid_small",
+ "save_format",
  "script_api",
  "script_luau",
  "siphasher",

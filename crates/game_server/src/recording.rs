@@ -207,7 +207,8 @@ impl Server {
         let present = self.players.iter().flatten();
         let present: Vec<_> = present.map(|player| (player.id, player.using)).collect();
         let mut hasher = SipHasher13::new();
-        hasher.write(&self.world.save_with(&present));
+        let world = save_format::encode(&self.world.save_with(&present));
+        hasher.write(&world.unwrap_or_default());
         self.falling.hash(&mut hasher);
         let players = self.players.iter().enumerate();
         let players =

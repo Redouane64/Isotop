@@ -682,12 +682,11 @@ impl Shell {
             return Err(NO_PLACE.into());
         };
         let server = game.server.borrow();
-        let (map, map_checksum) = server.map();
+        let (map, _) = server.map();
         let info = saves::Info {
             project_version: project.settings.version.clone(),
             engine: saves::engine(),
             map: Line::new(map).ok_or("the name of its map is too long")?,
-            map_checksum,
             saved: SystemTime::now(),
             played: game.played(),
             picture: None,

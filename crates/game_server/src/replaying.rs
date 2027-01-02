@@ -178,7 +178,12 @@ impl Server {
                 Event::NextSpawn(next) => {
                     self.next_spawn = usize::from(next) % self.spawns.len();
                 }
-                Event::Restored(saved) => self.restore(&saved).map_err(ReplayError::Saved)?,
+                Event::Restored(saved) => {
+                    let saved = save_format::read_state(&saved, save_format::FORMAT);
+                    let saved = saved.map_err(SaveError::Unreadable);
+                    let restored = saved.and_then(|saved| self.restore(&saved));
+                    restored.map_err(ReplayError::Saved)?;
+                }
                 _ => break,
             }
             replay.recording.next_event();

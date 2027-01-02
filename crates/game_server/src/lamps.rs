@@ -3,8 +3,8 @@
 
 use crate::told::Told;
 use game_shared::protocol::{MAX_LAMPS, ToClient};
-use map_api::Map;
 use physics_api::Physics;
+use std::collections::HashMap;
 use world::{EntityId, Shine, Strength, World};
 
 /// The entities that can change lights, by their positions in `Map::switched`, or those that
@@ -14,21 +14,12 @@ use world::{EntityId, Shine, Strength, World};
 pub struct Switches(pub Vec<Option<EntityId>>);
 
 impl Switches {
-    /// `world` has just been filled from this map, so its entities have the same order.
-    /// `switches` are indices into `Map::entities`.
-    pub fn new(world: &World, map: &Map, switches: Vec<usize>) -> Self {
-        let mut ids = world.ids();
-        let entities = map.entities.iter();
-        let ids: Vec<_> = entities
-            .map(|entity| {
-                world
-                    .types()
-                    .get(&entity.type_name)
-                    .and_then(|_| ids.next())
-            })
-            .collect();
-        let id = |entity: usize| ids.get(entity).copied().flatten();
-        Self(switches.into_iter().map(id).collect())
+    /// `world` has just been filled from the map. `switches` are indices into
+    /// `Map::entities`.
+    pub fn new(world: &World, switches: Vec<usize>) -> Self {
+        let ids: HashMap<usize, EntityId> = world.ids_from_map().collect();
+        let switches = switches.into_iter();
+        Self(switches.map(|entity| ids.get(&entity).copied()).collect())
     }
 
     /// How each of them shines now.
