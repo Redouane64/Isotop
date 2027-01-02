@@ -388,7 +388,7 @@ Use the command again after an update of Isotope. In Visual Studio Code, install
 }
 ```
 
-The types `Entity` and `Player` can describe your own functions, as in `function used(self: Entity)`. The file has the functions for all three kinds of scripts, and the comment of each says in which folder it works. A code editor doesn't check that, but Isotope does.
+The types `Entity` and `Player` can describe your own functions, as in `function used(self: Entity)`. Add `--!strict` at the top of a script if you want Luau's strict checks as well; Isotope ignores that comment. The file has the functions for all three kinds of scripts, and the comment of each says in which folder it works. A code editor doesn't check that, but Isotope does.
 
 ## What a script can use
 

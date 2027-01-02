@@ -218,3 +218,50 @@ fn one_switch_hides_all_marks_and_another_one_kind_also_after_a_restart() {
         [false, true, true, true, true]
     );
 }
+
+#[test]
+fn unseen_shapes_show_edges_in_the_window_until_marks_are_hidden() {
+    let map = "isotope-map 1
+ambient 90 90 90
+spawn at 0 0 0  facing 0
+box min -4 -8 -0.5  max 16 8 0  texture tiles
+box min 6 -1 1  max 7 1 2.5  texture tiles  unseen
+box min 6 1.8 1  max 7 3.0 2.5  texture tiles
+";
+    let mut project = Project::with_map("marks-unseen", map);
+    let cyan = |image: &Image| {
+        let [left, top, right, bottom] = VIEW;
+        let places = (top..bottom).flat_map(|y| (left..right).map(move |x| (x, y)));
+        places
+            .filter(|&(x, y)| {
+                let i = (y * image.width as usize + x) * 4;
+                let [r, g, b] = [image.rgba[i], image.rgba[i + 1], image.rgba[i + 2]];
+                b > r.saturating_add(40) && g > r.saturating_add(30)
+            })
+            .count()
+    };
+    let pixel = |image: &Image, at: [f32; 2]| {
+        let i = (at[1] as usize * image.width as usize + at[0] as usize) * 4;
+        [image.rgba[i], image.rgba[i + 1], image.rgba[i + 2]]
+    };
+
+    let [shown, _] = pictures(&mut project, [700.0, 650.0], "marks-unseen");
+    assert!(cyan(&shown) > 100, "cyan pixels: {}", cyan(&shown));
+    // The unseen shape's interior shows the sky behind it, while the drawn box covers it.
+    let sky = pixel(&shown, on_screen(Vec3::new(6.0, -2.5, 2.0)));
+    assert_eq!(pixel(&shown, on_screen(Vec3::new(6.0, 0.0, 2.0))), sky);
+    assert_ne!(pixel(&shown, on_screen(Vec3::new(6.0, 2.4, 2.0))), sky);
+
+    // Hiding marks hides the edges of unseen shapes too.
+    let mut events = left(5, on("View"));
+    events.extend(left(10, on("Invisible things")));
+    events.extend(left(15, on("Show marks")));
+    events.extend(left(20, [900.0, 650.0]));
+    let mut hidden = None;
+    project.open(30, events, |_, frame, editor| {
+        if frame == 29 {
+            hidden = Some(picture(editor));
+        }
+    });
+    assert_eq!(cyan(hidden.as_ref().unwrap()), 0);
+}

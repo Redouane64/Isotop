@@ -242,7 +242,8 @@ pub fn screenshot(context: &mut Context, input: Screenshot) -> Result<Saved, Err
             let expected = "a file name that ends in .png";
             return Err(wrong(field, expected, "another name"));
         }
-        if !names.insert(&shot.output) {
+        // Some systems take capital and small letters for the same.
+        if !names.insert(shot.output.to_lowercase()) {
             let expected = "another name for each picture";
             return Err(wrong(field, expected, "the same name twice"));
         }

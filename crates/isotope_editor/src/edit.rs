@@ -116,7 +116,8 @@ pub struct WhichLines {
     #[serde(default)]
     #[schemars(range(min = 1))]
     to: Option<usize>,
-    /// Shows only lines with this text in them, such as entity or crate.
+    /// Shows only lines with this text in them, such as entity or crate. Capital and small
+    /// letters count as the same.
     #[serde(default)]
     contains: String,
 }
@@ -143,6 +144,9 @@ pub struct Lines {
     lines: Vec<Line>,
     /// Where to read on, if there were more than 1000 lines.
     next: Option<usize>,
+    /// Why no line is shown, if none is: which file and lines were searched for which text.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    none_because: Option<String>,
 }
 
 fn read_map(context: &Context, input: ReadMap) -> Result<MapLines, Error> {
@@ -164,15 +168,36 @@ pub fn lines(file: &str, bytes: &[u8], which: &WhichLines) -> Result<Lines, Erro
         line: i + 1,
         text: text.into(),
     });
-    let wanted =
-        |line: &Line| (which.from..=to).contains(&line.line) && line.text.contains(&which.contains);
+    let contains = which.contains.to_lowercase();
+    let wanted = |line: &Line| {
+        (which.from..=to).contains(&line.line) && line.text.to_lowercase().contains(&contains)
+    };
     let mut found = found.by_ref().filter(wanted);
-    let lines = found.by_ref().take(MAX_LINES).collect();
+    let lines: Vec<Line> = found.by_ref().take(MAX_LINES).collect();
+    let line_count = text.lines().count();
+    let none_because = lines.is_empty().then(|| {
+        let last = to.min(line_count);
+        if which.from > line_count {
+            format!("{file} has only {line_count} lines")
+        } else if which.from > to {
+            format!("from ({}) is after to ({to})", which.from)
+        } else if contains.is_empty() {
+            format!("lines {} to {last} of {file} are empty", which.from)
+        } else {
+            format!(
+                "none of the lines {} to {last} of {file} contains {:?}. A text is searched \
+                 as it is written, with its spaces, and several words only match next to each \
+                 other",
+                which.from, which.contains
+            )
+        }
+    });
     Ok(Lines {
         lines,
         next: found.next().map(|line| line.line),
         revision: revision(bytes),
-        line_count: text.lines().count(),
+        line_count,
+        none_because,
     })
 }
 
@@ -582,5 +607,47 @@ mod tests {
             let refused = matches!(apply("a\nb\n", edits), Err(Error::InvalidInput { .. }));
             assert!(refused);
         }
+    }
+
+    #[test]
+    fn lines_matches_case_insensitively_and_explains_empty_results() {
+        let map = b"isotope-map 1\nspawn at 0 0 0\npath loop  at 0 0 0  at 10 0 0\n";
+        let find = |from, to, contains: &str| {
+            lines(
+                "game/maps/start.map",
+                map,
+                &WhichLines {
+                    from,
+                    to,
+                    contains: contains.into(),
+                },
+            )
+            .unwrap()
+        };
+        for needle in ["path", "PATH", "Loop"] {
+            let found = find(1, None, needle);
+            assert_eq!(found.lines.len(), 1, "{needle}");
+            assert_eq!(found.lines[0].line, 3, "{needle}");
+            assert!(found.none_because.is_none(), "{needle}");
+        }
+        let missing = find(1, Some(2), "path");
+        assert!(missing.lines.is_empty());
+        let why = missing.none_because.unwrap();
+        assert!(
+            why.contains("1 to 2") && why.contains("game/maps/start.map") && why.contains("path"),
+            "{why}"
+        );
+
+        let past_end = find(10, None, "");
+        assert_eq!(
+            past_end.none_because.as_deref(),
+            Some("game/maps/start.map has only 3 lines")
+        );
+
+        let reversed = find(3, Some(1), "path");
+        assert_eq!(
+            reversed.none_because.as_deref(),
+            Some("from (3) is after to (1)")
+        );
     }
 }

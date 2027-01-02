@@ -90,6 +90,7 @@ Then play it with `isotope-game --project my-game`, or `isotope-editor play-map 
     ]'
     isotope-editor undo-map --folder my-game --map maps/start.map
 
+- `--contains` shows only the lines with that text in them, whether in capital or small letters. It is searched as it is written, so several words only match next to each other. If no line is shown, `none_because` says which file and lines were searched: without `--map`, that is the map that opens first.
 - `read-map` gives the `revision`, which names this version of the map. `edit-map` refuses to work on any other, so nobody overwrites what someone else just changed. It returns the next revision.
 - An edit removes lines from `line` on, puts others there, or both. All numbers are those of the version that was read, also with several edits at once.
 - If the map would have a mistake, nothing changes, and the error shows the wrong line. All other lines stay exactly as they were, with their comments.
