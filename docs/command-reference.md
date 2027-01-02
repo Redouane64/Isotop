@@ -1061,7 +1061,7 @@ Read-only.
 | `file` | text | required | The file, such as menus/main.toml, groups/table.group or isotope.toml. |
 | `from` | a whole number of at least 1 | `1` | The first line to show. |
 | `to` | a whole number of at least 1 or null | `null` | The last line to show. The end of the file unless given. |
-| `contains` | text | `""` | Shows only lines with this text in them, such as entity or crate. |
+| `contains` | text | `""` | Shows only lines with this text in them, such as entity or crate. Capital and small letters count as the same. |
 
 | Result | Value | Description |
 | --- | --- | --- |
@@ -1073,6 +1073,7 @@ Read-only.
 | `lines[].line` | a whole number of at least 0 | Its number. The first line of the file is 1. |
 | `lines[].text` | text | What it says. |
 | `next` | a whole number of at least 0 or null | Where to read on, if there were more than 1000 lines. |
+| `none_because` | text or null | Why no line is shown, if none is: which file and lines were searched for which text. |
 
 ## read-map
 
@@ -1086,7 +1087,7 @@ Read-only.
 | `map` | text or null | `null` | The map, such as maps/start.map. The one that opens first unless given. |
 | `from` | a whole number of at least 1 | `1` | The first line to show. |
 | `to` | a whole number of at least 1 or null | `null` | The last line to show. The end of the file unless given. |
-| `contains` | text | `""` | Shows only lines with this text in them, such as entity or crate. |
+| `contains` | text | `""` | Shows only lines with this text in them, such as entity or crate. Capital and small letters count as the same. |
 
 | Result | Value | Description |
 | --- | --- | --- |
@@ -1097,6 +1098,7 @@ Read-only.
 | `lines[].line` | a whole number of at least 0 | Its number. The first line of the file is 1. |
 | `lines[].text` | text | What it says. |
 | `next` | a whole number of at least 0 or null | Where to read on, if there were more than 1000 lines. |
+| `none_because` | text or null | Why no line is shown, if none is: which file and lines were searched for which text. |
 
 ## redo-file
 
