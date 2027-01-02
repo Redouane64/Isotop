@@ -1,8 +1,10 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Redhouane Sobaihi
 
+use crate::world::FromMap;
 use crate::{Body, EntityId, Error, Meaning, Role, Value, World};
 use glam::Vec3;
+use save_format::Checksum;
 use std::fmt;
 
 /// An entity as a map file describes it, whatever the format of the file.
@@ -64,7 +66,10 @@ impl World {
         let mut created = Vec::new();
         for (entity, source) in entities.iter().enumerate() {
             match self.create_named(source) {
-                Ok(id) => created.push((entity, id)),
+                Ok(id) => {
+                    created.push((entity, id));
+                    self.remember(entity, source, id);
+                }
                 Err(error) => {
                     let full = error == Error::TooManyEntities;
                     warnings.add(entity, error);
@@ -115,6 +120,35 @@ impl World {
         }
         self.set_body(id, source.body)?;
         Ok(id)
+    }
+
+    /// For saved games, which a later version of the map can load.
+    fn remember(&mut self, entity: usize, source: &MapEntity, id: EntityId) {
+        let Ok(new) = self.entity(id) else { return };
+        let (type_index, body) = (new.type_index, source.body);
+        let mut checksum = Checksum::default();
+        // Their order makes no difference, as long as none is repeated.
+        let mut properties = source.properties.clone();
+        properties.retain(|(key, _)| *key != "name");
+        properties.sort_by_key(|(key, _)| *key);
+        for (key, value) in properties {
+            checksum.add_text(key);
+            checksum.add_text(value);
+        }
+        let bounds = body
+            .iter()
+            .flat_map(|body| [body.bounds.min, body.bounds.max]);
+        for place in bounds.flat_map(|corner| corner.to_array()) {
+            // To the millimetre, whatever calculates it.
+            checksum.add_number((f64::from(place) * 1000.0).round());
+        }
+        self.from_map.push(FromMap {
+            entity,
+            type_index,
+            name: self.name(id).unwrap_or_default().into(),
+            checksum: checksum.value(),
+            id,
+        });
     }
 
     fn role(&self, id: EntityId, property: &str) -> Result<Role, Error> {

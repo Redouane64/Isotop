@@ -31,9 +31,11 @@ use std::{
 };
 
 mod changing;
+mod restoring;
 mod saving;
 mod sharing;
 
+pub use restoring::Restored;
 pub use sharing::SharedValue;
 
 /// Keeps a hostile map or a runaway script from using up all memory.
@@ -138,6 +140,18 @@ pub(crate) struct Removed {
     pub(crate) values: Vec<Value>,
 }
 
+/// An entity as the map had it at the beginning, to recognize it in a saved game.
+pub(crate) struct FromMap {
+    /// The position in the list for [`World::create_from_map`].
+    pub(crate) entity: usize,
+    pub(crate) type_index: usize,
+    pub(crate) name: String,
+    /// Of everything that the map says about it.
+    pub(crate) checksum: u64,
+    /// It may have been removed since.
+    pub(crate) id: EntityId,
+}
+
 pub struct World {
     types: Arc<EntityTypes>,
     slots: Vec<Slot>,
@@ -147,6 +161,8 @@ pub struct World {
     by_name: BTreeMap<String, BTreeMap<u64, EntityId>>,
     /// The entity that a map gave each mover.
     pub(crate) by_mover: BTreeMap<usize, EntityId>,
+    /// Everything that the map created, in its order.
+    pub(crate) from_map: Vec<FromMap>,
     next_order: u64,
     step_length: Duration,
     steps: u64,
@@ -212,6 +228,7 @@ impl World {
             by_order: BTreeMap::new(),
             by_name: BTreeMap::new(),
             by_mover: BTreeMap::new(),
+            from_map: Vec::new(),
             next_order: 0,
             step_length,
             steps: 0,
@@ -360,6 +377,12 @@ impl World {
     /// Every entity, oldest first.
     pub fn ids(&self) -> impl Iterator<Item = EntityId> {
         self.by_order.values().copied()
+    }
+
+    /// Every entity that the map created, also if it was removed since: its position in the
+    /// list for [`create_from_map`](Self::create_from_map), and its id.
+    pub fn ids_from_map(&self) -> impl Iterator<Item = (usize, EntityId)> {
+        self.from_map.iter().map(|one| (one.entity, one.id))
     }
 
     /// Every entity with this name, oldest first. An empty name finds nothing.

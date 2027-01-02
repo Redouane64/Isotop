@@ -16,6 +16,7 @@ map_api.workspace = true
 measurements.workspace = true
 paths.workspace = true
 physics_api.workspace = true
+save_format.workspace = true
 serde.workspace = true
 tracing.workspace = true
 

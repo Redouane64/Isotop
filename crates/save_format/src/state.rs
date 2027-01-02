@@ -708,7 +708,7 @@ record! {
 }
 
 /// An entity: its position in the list of entities, or a number beyond if it was removed.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct Ref(pub u32);
 
 impl Part for Ref {
