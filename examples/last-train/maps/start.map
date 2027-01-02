@@ -121,10 +121,16 @@ entity lamp  name vent-lights
 light at -23 16 5.2  color 255 210 170  brightness 0.6  radius 4  entity vent-lights
 light at -25.8 19.5 5.2  color 255 210 170  brightness 0.6  radius 4  entity vent-lights
 light at -29 22 5.2  color 255 210 170  brightness 0.6  radius 4  entity vent-lights
-# Hill tunnel (x -46..-42, y -8..8): dark, 3.6 free above the track, which is 0.95 high at y 0.
-box min -46.2 -7.8 0  max -45.8 7.8 5  texture concrete-wall
-box min -42.2 -7.8 0  max -41.8 7.8 5  texture concrete-wall
-box min -46.2 -7.8 5  max -41.8 7.8 5.4  texture concrete-wall
+# Hill tunnel (x -46..-42, y -8..8): a rounded dark vault, 3.6 free above the track, which is 0.95 high at y 0.
+box min -46.2 -7.8 0  max -45.8 7.8 3.3  texture concrete-wall
+box min -42.2 -7.8 0  max -41.8 7.8 3.3  texture concrete-wall
+arch min -46.2 -7.8 1.1  max -41.8 7.8 5.5  texture concrete-wall  along y  from 0 to 180  thickness 0.4  sides 24  smooth
+arch min -46.25 -5.65 1.05  max -41.75 -5.35 5.55  texture brick-dark  along y  from 0 to 180  thickness 0.47  sides 24  smooth
+arch min -46.25 -3.45 1.05  max -41.75 -3.15 5.55  texture brick-dark  along y  from 0 to 180  thickness 0.47  sides 24  smooth
+arch min -46.25 -1.25 1.05  max -41.75 -0.95 5.55  texture brick-dark  along y  from 0 to 180  thickness 0.47  sides 24  smooth
+arch min -46.25 0.95 1.05  max -41.75 1.25 5.55  texture brick-dark  along y  from 0 to 180  thickness 0.47  sides 24  smooth
+arch min -46.25 3.15 1.05  max -41.75 3.45 5.55  texture brick-dark  along y  from 0 to 180  thickness 0.47  sides 24  smooth
+arch min -46.25 5.35 1.05  max -41.75 5.65 5.55  texture brick-dark  along y  from 0 to 180  thickness 0.47  sides 24  smooth
 # Workshop (x -50..-20, y -28..-8, ceiling at 6): walls. The west wall is the outer wall.
 # North wall, with the opening for the track from the hill tunnel.
 box min -49.8 -8.2 0  max -46 -7.8 6  texture metal-sheet
@@ -166,30 +172,30 @@ box min 16.6 14 4  max 19.8 14.08 5  texture fence  # railing
 box min -19.8 17.92 4  max -0.8 18 5  texture fence  # railing
 box min 0.8 17.92 4  max 19.8 18 5  texture fence  # railing
 # Walkway: pillars, clear of the track at x -12 and x 12
-box min -19 14.2 0  max -18.6 14.6 3.65  texture metal-painted
-box min -19 17.4 0  max -18.6 17.8 3.65  texture metal-painted
-box min -7 14.2 0  max -6.6 14.6 3.65  texture metal-painted
-box min -7 17.4 0  max -6.6 17.8 3.65  texture metal-painted
-box min 6.6 14.2 0  max 7 14.6 3.65  texture metal-painted
-box min 6.6 17.4 0  max 7 17.8 3.65  texture metal-painted
-box min 18 14.2 0  max 18.4 14.6 3.65  texture metal-painted
-box min 18 17.4 0  max 18.4 17.8 3.65  texture metal-painted
+cylinder min -19 14.2 0  max -18.6 14.6 3.65  texture metal-painted  sides 16  smooth
+cylinder min -19 17.4 0  max -18.6 17.8 3.65  texture metal-painted  sides 16  smooth
+cylinder min -7 14.2 0  max -6.6 14.6 3.65  texture metal-painted  sides 16  smooth
+cylinder min -7 17.4 0  max -6.6 17.8 3.65  texture metal-painted  sides 16  smooth
+cylinder min 6.6 14.2 0  max 7 14.6 3.65  texture metal-painted  sides 16  smooth
+cylinder min 6.6 17.4 0  max 7 17.8 3.65  texture metal-painted  sides 16  smooth
+cylinder min 18 14.2 0  max 18.4 14.6 3.65  texture metal-painted  sides 16  smooth
+cylinder min 18 17.4 0  max 18.4 17.8 3.65  texture metal-painted  sides 16  smooth
 # Yard stairs (x 14.6..16.6): 15 steps from y 3.6 up to the walkway at y 14
-box min 14.6 3.6 0  max 16.6 14 0.25  texture concrete-wall  on +z metal-plate  on -y metal-plate
-box min 14.6 4.25 0  max 16.6 14 0.5  texture concrete-wall  on +z metal-plate  on -y metal-plate
-box min 14.6 4.9 0  max 16.6 14 0.75  texture concrete-wall  on +z metal-plate  on -y metal-plate
-box min 14.6 5.55 0  max 16.6 14 1  texture concrete-wall  on +z metal-plate  on -y metal-plate
-box min 14.6 6.2 0  max 16.6 14 1.25  texture concrete-wall  on +z metal-plate  on -y metal-plate
-box min 14.6 6.85 0  max 16.6 14 1.5  texture concrete-wall  on +z metal-plate  on -y metal-plate
-box min 14.6 7.5 0  max 16.6 14 1.75  texture concrete-wall  on +z metal-plate  on -y metal-plate
-box min 14.6 8.15 0  max 16.6 14 2  texture concrete-wall  on +z metal-plate  on -y metal-plate
-box min 14.6 8.8 0  max 16.6 14 2.25  texture concrete-wall  on +z metal-plate  on -y metal-plate
-box min 14.6 9.45 0  max 16.6 14 2.5  texture concrete-wall  on +z metal-plate  on -y metal-plate
-box min 14.6 10.1 0  max 16.6 14 2.75  texture concrete-wall  on +z metal-plate  on -y metal-plate
-box min 14.6 10.75 0  max 16.6 14 3  texture concrete-wall  on +z metal-plate  on -y metal-plate
-box min 14.6 11.4 0  max 16.6 14 3.25  texture concrete-wall  on +z metal-plate  on -y metal-plate
-box min 14.6 12.05 0  max 16.6 14 3.5  texture concrete-wall  on +z metal-plate  on -y metal-plate
-box min 14.6 12.7 0  max 16.6 14 3.75  texture concrete-wall  on +z metal-plate  on -y metal-plate
+box min 14.6 3.6 0  max 16.6 14 0.25  texture metal-plate
+box min 14.6 4.25 0  max 16.6 14 0.5  texture metal-plate
+box min 14.6 4.9 0  max 16.6 14 0.75  texture metal-plate
+box min 14.6 5.55 0  max 16.6 14 1  texture metal-plate
+box min 14.6 6.2 0  max 16.6 14 1.25  texture metal-plate
+box min 14.6 6.85 0  max 16.6 14 1.5  texture metal-plate
+box min 14.6 7.5 0  max 16.6 14 1.75  texture metal-plate
+box min 14.6 8.15 0  max 16.6 14 2  texture metal-plate
+box min 14.6 8.8 0  max 16.6 14 2.25  texture metal-plate
+box min 14.6 9.45 0  max 16.6 14 2.5  texture metal-plate
+box min 14.6 10.1 0  max 16.6 14 2.75  texture metal-plate
+box min 14.6 10.75 0  max 16.6 14 3  texture metal-plate
+box min 14.6 11.4 0  max 16.6 14 3.25  texture metal-plate
+box min 14.6 12.05 0  max 16.6 14 3.5  texture metal-plate
+box min 14.6 12.7 0  max 16.6 14 3.75  texture metal-plate
 # Secret room (x -7..7, y 20..30, floor at 4 on a solid block, ceiling at 7.4)
 box min -7.2 19.8 0  max 7.2 30.2 4  texture concrete-wall  on +z concrete-floor
 box min -7.2 19.8 4  max -0.6 20.2 7.4  texture brick-dark
@@ -330,8 +336,8 @@ light at 45 8 3.2  color 255 200 140  brightness 0.9  radius 10
 
 # Balcony (x 30..38, y 18..25, at 4) and the ledge (x 34..38, y 25..29, top at 5) with three steps
 box min 30 18.2 3.6  max 38 25 4  texture metal-plate
-box min 30 24.6 0  max 30.4 25 3.6  texture metal-painted
-box min 30 18.2 0  max 30.4 18.6 3.6  texture metal-painted
+cylinder min 30 24.6 0  max 30.4 25 3.6  texture metal-painted  sides 16  smooth
+cylinder min 30 18.2 0  max 30.4 18.6 3.6  texture metal-painted  sides 16  smooth
 box min 34 25 0  max 38 29 5  texture concrete-wall  on +z metal-plate
 box min 34 23.8 4  max 37.9 25 4.25  texture metal-plate
 box min 34 24.2 4  max 37.9 25 4.5  texture metal-plate
@@ -345,15 +351,15 @@ box min 37.9 25 5  max 38 29 6  texture fence
 box min 34 28.9 5  max 37.9 29 6  texture fence
 
 # Crane yard: the base for the container (top at 2.6) and the tower (top at 5). The yard is open to the track: people get off here.
-box min 25 25.8 0  max 31 28.2 2.6  texture concrete-wall
-box min 18 25 0  max 22 29 5  texture concrete-wall  on +z concrete-floor
+box min 25 25.8 0  max 31 28.2 2.6  texture container-rust
+box min 18 25 0  max 22 29 5  texture container-rust  on +z concrete-floor
 # fuse B (yellow): `fuse-yellow` stands on the tower at 20 27 5. Its lines are at "# Fuse (yellow)".
 # Crane: legs and rails at x 17 and x 39, from y 20 to 38, with the top of the rails at 9.5
-box min 16.7 19.7 0  max 17.3 20.3 9  texture metal-painted
-box min 16.7 37.7 0  max 17.3 38.3 9  texture metal-painted
+cylinder min 16.7 19.7 0  max 17.3 20.3 9  texture metal-painted  sides 16  smooth
+cylinder min 16.7 37.7 0  max 17.3 38.3 9  texture metal-painted  sides 16  smooth
 box min 16.7 19.7 9  max 17.3 38.3 9.5  texture metal-painted
-box min 38.7 19.7 0  max 39.3 20.3 9  texture metal-painted
-box min 38.7 37.7 0  max 39.3 38.3 9  texture metal-painted
+cylinder min 38.7 19.7 0  max 39.3 20.3 9  texture metal-painted  sides 16  smooth
+cylinder min 38.7 37.7 0  max 39.3 38.3 9  texture metal-painted  sides 16  smooth
 box min 38.7 19.7 9  max 39.3 38.3 9.5  texture metal-painted
 # Crane: bridge, trolley, hook and the container on the hook, drawn where the hook is highest, above the base. scripts/crane.luau moves them.
 # The bridge runs north and south on the rails, the trolley east and west on the bridge, the hook up and down.
@@ -380,6 +386,28 @@ box min 39 21 0  max 39.3 21.3 5.8  texture metal-painted
 box min 40.7 21 0  max 41 21.3 5.8  texture metal-painted
 box min 39 23 0  max 41 23.1 6  texture metal-painted
 ladder min 39.4 23.1 0  max 40.6 23.35 6  facing -90
+# Crane: ladder rails and rungs on the north face of the cabin wall
+cylinder min 39.34 23.10 0  max 39.40 23.16 6  texture metal-painted  along z  sides 8  smooth
+cylinder min 40.60 23.10 0  max 40.66 23.16 6  texture metal-painted  along z  sides 8  smooth
+cylinder min 39.40 23.10 0.27  max 40.60 23.16 0.33  texture metal-painted  along x  sides 8  smooth
+cylinder min 39.40 23.10 0.57  max 40.60 23.16 0.63  texture metal-painted  along x  sides 8  smooth
+cylinder min 39.40 23.10 0.87  max 40.60 23.16 0.93  texture metal-painted  along x  sides 8  smooth
+cylinder min 39.40 23.10 1.17  max 40.60 23.16 1.23  texture metal-painted  along x  sides 8  smooth
+cylinder min 39.40 23.10 1.47  max 40.60 23.16 1.53  texture metal-painted  along x  sides 8  smooth
+cylinder min 39.40 23.10 1.77  max 40.60 23.16 1.83  texture metal-painted  along x  sides 8  smooth
+cylinder min 39.40 23.10 2.07  max 40.60 23.16 2.13  texture metal-painted  along x  sides 8  smooth
+cylinder min 39.40 23.10 2.37  max 40.60 23.16 2.43  texture metal-painted  along x  sides 8  smooth
+cylinder min 39.40 23.10 2.67  max 40.60 23.16 2.73  texture metal-painted  along x  sides 8  smooth
+cylinder min 39.40 23.10 2.97  max 40.60 23.16 3.03  texture metal-painted  along x  sides 8  smooth
+cylinder min 39.40 23.10 3.27  max 40.60 23.16 3.33  texture metal-painted  along x  sides 8  smooth
+cylinder min 39.40 23.10 3.57  max 40.60 23.16 3.63  texture metal-painted  along x  sides 8  smooth
+cylinder min 39.40 23.10 3.87  max 40.60 23.16 3.93  texture metal-painted  along x  sides 8  smooth
+cylinder min 39.40 23.10 4.17  max 40.60 23.16 4.23  texture metal-painted  along x  sides 8  smooth
+cylinder min 39.40 23.10 4.47  max 40.60 23.16 4.53  texture metal-painted  along x  sides 8  smooth
+cylinder min 39.40 23.10 4.77  max 40.60 23.16 4.83  texture metal-painted  along x  sides 8  smooth
+cylinder min 39.40 23.10 5.07  max 40.60 23.16 5.13  texture metal-painted  along x  sides 8  smooth
+cylinder min 39.40 23.10 5.37  max 40.60 23.16 5.43  texture metal-painted  along x  sides 8  smooth
+cylinder min 39.40 23.10 5.67  max 40.60 23.16 5.73  texture metal-painted  along x  sides 8  smooth
 box min 39 21 6  max 39.1 23 7  texture metal-painted  unseen
 box min 40.9 21 6  max 41 23 7  texture metal-painted  unseen
 box min 39.1 21 6  max 40.9 21.1 7  texture metal-painted  unseen
@@ -442,11 +470,35 @@ box min -50.2 -38.2 0  max 125.2 -37.8 8  texture concrete-wall    # south, also
 box min -50.2 39.8 0  max 50.2 40.2 8  texture concrete-wall
 box min -50.2 -37.8 0  max -49.8 39.8 8  texture concrete-wall
 box min 49.8 -31.2 0  max 50.2 39.8 8  texture concrete-wall
-box min 49.8 -37.8 4  max 50.2 -31.2 8  texture concrete-wall    # above the mouth of the exit tunnel
+box min 49.8 -37.8 5  max 50.2 -31.2 8  texture concrete-wall    # above the mouth of the exit tunnel
 # Exit tunnel behind x 50: north wall, roof and end wall
 box min 50.2 -31.2 0  max 125.2 -30.8 8  texture brick-dark
-box min 50.2 -37.8 4  max 124.8 -31.2 4.4  texture concrete-wall
-box min 124.8 -37.8 0  max 125.2 -31.2 4.4  texture brick-dark
+arch min 49.8 -37.8 2.0  max 124.8 -31.2 5.0  texture concrete-wall  along x  from 0 to 180  thickness 0.35  sides 24  smooth
+# Exit tunnel: curved ribs along the vault and masonry spandrel around the mouth
+arch min 58.85 -37.85 1.98  max 59.15 -31.15 5.08  texture brick-dark  along x  from 0 to 180  thickness 0.45  sides 24  smooth
+arch min 70.85 -37.85 1.98  max 71.15 -31.15 5.08  texture brick-dark  along x  from 0 to 180  thickness 0.45  sides 24  smooth
+arch min 82.85 -37.85 1.98  max 83.15 -31.15 5.08  texture brick-dark  along x  from 0 to 180  thickness 0.45  sides 24  smooth
+arch min 94.85 -37.85 1.98  max 95.15 -31.15 5.08  texture brick-dark  along x  from 0 to 180  thickness 0.45  sides 24  smooth
+arch min 106.85 -37.85 1.98  max 107.15 -31.15 5.08  texture brick-dark  along x  from 0 to 180  thickness 0.45  sides 24  smooth
+arch min 118.85 -37.85 1.98  max 119.15 -31.15 5.08  texture brick-dark  along x  from 0 to 180  thickness 0.45  sides 24  smooth
+box min 49.79 -37.8 3.5  max 50.2 -37.45 3.644  texture concrete-wall
+box min 49.79 -31.55 3.5  max 50.2 -31.2 3.644  texture concrete-wall
+box min 49.79 -37.8 3.644  max 50.2 -37.427 3.788  texture concrete-wall
+box min 49.79 -31.573 3.644  max 50.2 -31.2 3.788  texture concrete-wall
+box min 49.79 -37.8 3.788  max 50.2 -37.356 3.931  texture concrete-wall
+box min 49.79 -31.644 3.788  max 50.2 -31.2 3.931  texture concrete-wall
+box min 49.79 -37.8 3.931  max 50.2 -37.235 4.075  texture concrete-wall
+box min 49.79 -31.765 3.931  max 50.2 -31.2 4.075  texture concrete-wall
+box min 49.79 -37.8 4.075  max 50.2 -37.055 4.219  texture concrete-wall
+box min 49.79 -31.945 4.075  max 50.2 -31.2 4.219  texture concrete-wall
+box min 49.79 -37.8 4.219  max 50.2 -36.803 4.363  texture concrete-wall
+box min 49.79 -32.197 4.219  max 50.2 -31.2 4.363  texture concrete-wall
+box min 49.79 -37.8 4.363  max 50.2 -36.451 4.506  texture concrete-wall
+box min 49.79 -32.549 4.363  max 50.2 -31.2 4.506  texture concrete-wall
+box min 49.79 -37.8 4.506  max 50.2 -35.928 4.65  texture concrete-wall
+box min 49.79 -33.072 4.506  max 50.2 -31.2 4.65  texture concrete-wall
+box min 49.79 -37.8 4.65  max 50.2 -31.2 5  texture concrete-wall
+box min 124.8 -37.8 0  max 125.2 -31.2 5.2  texture brick-dark
 light at 62 -34.5 3.7  color 255 200 130  brightness 3  radius 12
 light at 80 -34.5 3.7  color 255 200 130  brightness 3  radius 12
 light at 98 -34.5 3.7  color 255 200 130  brightness 3  radius 12
@@ -463,21 +515,25 @@ sweep way_out  min -0.75 -0.14  max -0.65 -0.01  texture metal-painted  from 68
 sweep way_out  min 0.65 -0.14  max 0.75 -0.01  texture metal-painted  from 68
 repeat way_out  every 0.9  min -0.12 -1.1 -0.18  max 0.12 1.1 -0.09  texture planks-old  from 68
 # Station: roof on pillars, and steps from the yard up to the platform
-box min -20 -37.8 4.6  max 20 -25.6 5  texture metal-sheet
-box min -19.6 -26.5 0.95  max -19.2 -26.1 4.6  texture metal-painted
-box min -9.8 -26.5 0.95  max -9.4 -26.1 4.6  texture metal-painted
-box min -4.6 -26.5 0.95  max -4.2 -26.1 4.6  texture metal-painted
-box min 4.2 -26.5 0.95  max 4.6 -26.1 4.6  texture metal-painted
-box min 9.4 -26.5 0.95  max 9.8 -26.1 4.6  texture metal-painted
-box min 19.2 -26.5 0.95  max 19.6 -26.1 4.6  texture metal-painted
+arch min -20 -37.8 2.8  max 20 -25.6 6.4  texture metal-sheet  along x  from 0 to 180  thickness 0.35  sides 24  smooth
+arch min -12 -37.85 2.78  max -11.75 -25.55 6.48  texture metal-painted  along x  from 0 to 180  thickness 0.45  sides 24  smooth
+arch min -6 -37.85 2.78  max -5.75 -25.55 6.48  texture metal-painted  along x  from 0 to 180  thickness 0.45  sides 24  smooth
+arch min 6 -37.85 2.78  max 6.25 -25.55 6.48  texture metal-painted  along x  from 0 to 180  thickness 0.45  sides 24  smooth
+arch min 12 -37.85 2.78  max 12.25 -25.55 6.48  texture metal-painted  along x  from 0 to 180  thickness 0.45  sides 24  smooth
+cylinder min -19.6 -26.5 0.95  max -19.2 -26.1 5.3  texture metal-painted  sides 16  smooth
+cylinder min -9.8 -26.5 0.95  max -9.4 -26.1 5.3  texture metal-painted  sides 16  smooth
+cylinder min -4.6 -26.5 0.95  max -4.2 -26.1 5.3  texture metal-painted  sides 16  smooth
+cylinder min 4.2 -26.5 0.95  max 4.6 -26.1 5.3  texture metal-painted  sides 16  smooth
+cylinder min 9.4 -26.5 0.95  max 9.8 -26.1 5.3  texture metal-painted  sides 16  smooth
+cylinder min 19.2 -26.5 0.95  max 19.6 -26.1 5.3  texture metal-painted  sides 16  smooth
 box min -4 -26 0  max 4 -25.65 0.63  texture concrete-floor
 box min -4 -26 0  max 4 -25.3 0.32  texture concrete-floor
-light at -14 -30 4.2  color 255 200 130  brightness 4  radius 14
-box min -14.4 -30.2 4.5  max -13.6 -29.8 4.6  texture lamp-warm fit
-light at 0 -30 4.2  color 255 200 130  brightness 4  radius 14
-box min -0.4 -30.2 4.5  max 0.4 -29.8 4.6  texture lamp-warm fit
-light at 14 -30 4.2  color 255 200 130  brightness 4  radius 14
-box min 13.6 -30.2 4.5  max 14.4 -29.8 4.6  texture lamp-warm fit
+light at -14 -30 5.57  color 255 200 130  brightness 4  radius 14
+box min -14.4 -30.2 5.86  max -13.6 -29.8 5.98  texture lamp-warm fit
+light at 0 -30 5.57  color 255 200 130  brightness 4  radius 14
+box min -0.4 -30.2 5.86  max 0.4 -29.8 5.98  texture lamp-warm fit
+light at 14 -30 5.57  color 255 200 130  brightness 4  radius 14
+box min 13.6 -30.2 5.86  max 14.4 -29.8 5.98  texture lamp-warm fit
 # Train: it stands at the station and looks east. 2.4 m wide, decks at 0.95, nothing above 3.45.
 # The script for driving replaces the type of `engine`; its name stays.
 entity locomotive  name engine  path loop  speed 8  full_speed 14  gain 1.5  axles 4
@@ -627,36 +683,36 @@ box min 22.45 7.625 5  max 22.8 7.975 5.6  texture metal  entity socket-red-fuse
 light at 22.3 7.8 5.3  color 255 70 50  brightness 3  radius 4  entity socket-red-fuse
 # Yard lamps (blue): off until `socket-blue` is filled. They lead from the bridge along the channel to the dive and to the door of the pump room.
 entity lamp  name lamps-blue  on false
-model lamp-post-dark at 4.5 -15.3 0  turn 90  solid none
+model lamp-post-dark at 4.5 -15.3 0  turn 180  solid none
 box min 4.44 -15.36 0  max 4.56 -15.24 3.6  texture metal-painted  unseen
-box min 4.56 -15.42 3.45  max 5 -15.18 3.6  texture lamp-blue  fit  entity lamps-blue
-light at 4.78 -15.3 3.2  color 90 140 255  brightness 4  radius 10  entity lamps-blue
-model lamp-post-dark at 11 -15.3 0  turn 90  solid none
+box min 4.38 -15.24 3.45  max 4.62 -14.8 3.6  texture lamp-blue  fit  entity lamps-blue
+light at 4.5 -15.02 3.2  color 90 140 255  brightness 4  radius 10  entity lamps-blue
+model lamp-post-dark at 11 -15.3 0  turn 180  solid none
 box min 10.94 -15.36 0  max 11.06 -15.24 3.6  texture metal-painted  unseen
-box min 11.06 -15.42 3.45  max 11.5 -15.18 3.6  texture lamp-blue  fit  entity lamps-blue
-light at 11.28 -15.3 3.2  color 90 140 255  brightness 4  radius 10  entity lamps-blue
-model lamp-post-dark at 17.5 -15.3 0  turn 90  solid none
+box min 10.88 -15.24 3.45  max 11.12 -14.8 3.6  texture lamp-blue  fit  entity lamps-blue
+light at 11 -15.02 3.2  color 90 140 255  brightness 4  radius 10  entity lamps-blue
+model lamp-post-dark at 17.5 -15.3 0  turn 180  solid none
 box min 17.44 -15.36 0  max 17.56 -15.24 3.6  texture metal-painted  unseen
-box min 17.56 -15.42 3.45  max 18 -15.18 3.6  texture lamp-blue  fit  entity lamps-blue
-light at 17.78 -15.3 3.2  color 90 140 255  brightness 4  radius 10  entity lamps-blue
+box min 17.38 -15.24 3.45  max 17.62 -14.8 3.6  texture lamp-blue  fit  entity lamps-blue
+light at 17.5 -15.02 3.2  color 90 140 255  brightness 4  radius 10  entity lamps-blue
 model lamp-post-dark at 19.4 -9.6 0  turn -90  solid none
 box min 19.34 -9.66 0  max 19.46 -9.54 3.6  texture metal-painted  unseen
 box min 18.9 -9.72 3.45  max 19.34 -9.48 3.6  texture lamp-blue  fit  entity lamps-blue
 light at 19.12 -9.6 3.2  color 90 140 255  brightness 4  radius 10  entity lamps-blue
 # Yard lamps (yellow): off until `socket-yellow` is filled. Along the yard stairs, at the walkway's east end and toward the crane yard.
 entity lamp  name lamps-yellow  on false
-model lamp-post-dark at 16.7 4.5 0  turn 90  solid none
+model lamp-post-dark at 16.7 4.5 0  turn -90  solid none
 box min 16.64 4.44 0  max 16.76 4.56 3.6  texture metal-painted  unseen
-box min 16.76 4.38 3.45  max 17.2 4.62 3.6  texture lamp-yellow  fit  entity lamps-yellow
-light at 16.98 4.5 3.2  color 255 205 60  brightness 4  radius 10  entity lamps-yellow
-model lamp-post-dark at 16.7 10.5 0  turn 90  solid none
+box min 16.2 4.38 3.45  max 16.64 4.62 3.6  texture lamp-yellow  fit  entity lamps-yellow
+light at 16.42 4.5 3.2  color 255 205 60  brightness 4  radius 10  entity lamps-yellow
+model lamp-post-dark at 16.7 10.5 0  turn -90  solid none
 box min 16.64 10.44 0  max 16.76 10.56 3.6  texture metal-painted  unseen
-box min 16.76 10.38 3.45  max 17.2 10.62 3.6  texture lamp-yellow  fit  entity lamps-yellow
-light at 16.98 10.5 3.2  color 255 205 60  brightness 4  radius 10  entity lamps-yellow
-model lamp-post-dark at 19.2 17.7 2.8  turn -90  solid none
-box min 19.14 17.64 4  max 19.26 17.76 6.4  texture metal-painted  unseen
-box min 18.7 17.58 6.25  max 19.14 17.82 6.4  texture lamp-yellow  fit  entity lamps-yellow
-light at 18.92 17.7 6  color 255 205 60  brightness 4  radius 10  entity lamps-yellow
+box min 16.2 10.38 3.45  max 16.64 10.62 3.6  texture lamp-yellow  fit  entity lamps-yellow
+light at 16.42 10.5 3.2  color 255 205 60  brightness 4  radius 10  entity lamps-yellow
+model lamp-post-dark at 19.2 17.7 4  turn -90  solid none
+box min 19.14 17.64 4  max 19.26 17.76 7.6  texture metal-painted  unseen
+box min 18.7 17.58 7.45  max 19.14 17.82 7.6  texture lamp-yellow  fit  entity lamps-yellow
+light at 18.92 17.7 7.2  color 255 205 60  brightness 4  radius 10  entity lamps-yellow
 model lamp-post-dark at 14.8 21.5 0  turn 90  solid none
 box min 14.74 21.44 0  max 14.86 21.56 3.6  texture metal-painted  unseen
 box min 14.86 21.38 3.45  max 15.3 21.62 3.6  texture lamp-yellow  fit  entity lamps-yellow
@@ -675,10 +731,10 @@ model lamp-post-dark at -19.2 12.6 0  turn 90  solid none
 box min -19.26 12.54 0  max -19.14 12.66 3.6  texture metal-painted  unseen
 box min -19.14 12.48 3.45  max -18.7 12.72 3.6  texture lamp-red  fit  entity lamps-red
 light at -18.92 12.6 3.2  color 255 70 50  brightness 4  radius 10  entity lamps-red
-model lamp-post-dark at -19.2 17.7 2.8  turn 90  solid none
-box min -19.26 17.64 4  max -19.14 17.76 6.4  texture metal-painted  unseen
-box min -19.14 17.58 6.25  max -18.7 17.82 6.4  texture lamp-red  fit  entity lamps-red
-light at -18.92 17.7 6  color 255 70 50  brightness 4  radius 10  entity lamps-red
+model lamp-post-dark at -19.2 17.7 4  turn 90  solid none
+box min -19.26 17.64 4  max -19.14 17.76 7.6  texture metal-painted  unseen
+box min -19.14 17.58 7.45  max -18.7 17.82 7.6  texture lamp-red  fit  entity lamps-red
+light at -18.92 17.7 7.2  color 255 70 50  brightness 4  radius 10  entity lamps-red
 # Pump room: the valve wheel at the east end of the pool's north rim. Holding the use key turns it fully (2 s), which stops the stream; turning it back starts it again.
 box min 35.54 -13.91 0.15  max 35.66 -13.79 0.95  texture metal-painted
 entity wheel  name stream-valve  target stream  tells_at both  angle 360  speed 180
@@ -814,16 +870,16 @@ light at 52.5 -34.5 2.75  color 120 255 150  brightness 2  radius 6  entity exit
 # Exit: the barrier across the tunnel. It breaks only when the train hits it at `breaks_at` or faster: from the platform it gets to about 11 m/s, so the driver backs up first. scripts/exit.luau
 # Behind `end_place` the screens go dark and the ending shows. Then the map starts again, or with the rule `after-exit = "stay"` of a server the riders and the train return and the barrier is whole again.
 entity barrier  name barrier  train engine  path way_out  breaks_at 12  depth 0.5  end_place "110 -34 0.15"  seconds 30  map maps/start.map  home "9 -34 0.15"  switch exit-lever
-box min 53.8 -37.8 0  max 54.2 -37.3 4  texture metal-painted
-box min 53.8 -31.7 0  max 54.2 -31.2 4  texture metal-painted
+box min 53.8 -37.8 0  max 54.2 -37.3 3.4  texture metal-painted
+box min 53.8 -31.7 0  max 54.2 -31.2 3.4  texture metal-painted
 model barrier at 54 -34.5 0  turn -90  solid none  entity barrier
-box min 53.85 -37.3 0.25  max 54.15 -31.7 0.9  texture planks  entity barrier
-box min 53.85 -37.3 1.2  max 54.15 -31.7 1.8  texture planks  entity barrier
-box min 53.85 -37.3 2.1  max 54.15 -31.7 2.7  texture planks  entity barrier
-box min 53.85 -37.3 3  max 54.15 -31.7 3.55  texture planks  entity barrier
+box min 53.85 -37.14 0.25  max 54.15 -31.86 0.9  texture planks  entity barrier
+box min 53.85 -37.14 1.2  max 54.15 -31.86 1.8  texture planks  entity barrier
+box min 53.85 -37.14 2.1  max 54.15 -31.86 2.7  texture planks  entity barrier
+box min 53.85 -37.14 3  max 54.15 -31.86 3.55  texture planks  entity barrier
 box min 53.75 -35.75 0  max 53.85 -35.45 4  texture planks  entity barrier
 box min 53.75 -32.55 0  max 53.85 -32.25 4  texture planks  entity barrier
-box min 53.8 -37.3 3.7  max 54.2 -31.7 4  texture planks  entity barrier
+box min 53.8 -37.14 3.7  max 54.2 -31.86 4  texture planks  entity barrier
 # Station: where players return to from the pause menu (action `station`), on `tell("to_station", player)`, and when they block the train for more than 3 seconds, which also tells `reset_crates`. scripts/back_to_station.luau
 entity station  name station  at "-6 -28 0.95"  step "3 0 0"  count 5  facing "0 -1 0"  train engine  wagons "flat open container-on-wagon"
 # Crossings: a lamp blinks from 4 seconds before the train arrives until it has passed. scripts/crossing.luau
@@ -894,8 +950,8 @@ arch min -45.5 -35.5 0  max -22.5 -12.5 0.04  texture gravel  from 180 to 270  t
 # Station, look: brick on the back wall, an edge around the roof, and the name of the station on the back wall and on the yard side of the roof
 box min -20 -37.8 0  max 20 -37.7 4.6  texture brick-dark
 box min -20.15 -25.6 4.45  max 20.15 -25.4 5.1  texture metal-painted
-box min -20.15 -37.8 4.45  max -19.95 -25.6 5.1  texture metal-painted
-box min 19.95 -37.8 4.45  max 20.15 -25.6 5.1  texture metal-painted
+arch min -20.15 -37.95 2.68  max -19.9 -25.45 6.58  texture metal-painted  along x  from 0 to 180  thickness 0.57  sides 24  smooth
+arch min 19.9 -37.95 2.68  max 20.15 -25.45 6.58  texture metal-painted  along x  from 0 to 180  thickness 0.57  sides 24  smooth
 box min -2 -37.7 2.6  max 2 -37.66 3.6  texture sign-station  fit
 box min -2 -25.4 4.3  max 2 -25.36 5.3  texture sign-station  fit
 box min 4.15 -25.75 1.3  max 4.65 -25.73 1.8  texture sign-train  fit    # on the post of the crossing's lamp
@@ -910,7 +966,7 @@ box min 49.65 -31.2 0  max 49.8 -26.2 0.6  texture concrete-floor
 box min -19.8 39.65 0  max 49.8 39.8 0.6  texture concrete-floor
 box min 49.65 18.2 0  max 49.8 39.65 0.6  texture concrete-floor
 cylinder min -19 39.45 2.9  max 49.6 39.75 3.2  texture duct  along x  sides 8    # a pipe along the north wall
-box min 49.74 -35.5 4.3  max 49.8 -33.5 4.8  texture sign-exit  fit    # above the mouth of the exit tunnel
+box min 49.74 -35.5 5.05  max 49.8 -33.5 5.55  texture sign-exit  fit    # above the mouth of the exit tunnel
 box min 50.2 -37.8 0  max 124.8 -37.7 4  texture brick-dark    # brick on the south wall of the exit tunnel
 cylinder min 50.4 -31.5 3.25  max 124.6 -31.3 3.45  texture duct  along x  sides 8    # a cable duct along the tunnel
 # Bunker, look: base, buttresses and a top edge on the front toward the yard, a frame and a sign at the gate
@@ -960,8 +1016,13 @@ cylinder min 36.6 -10.55 0  max 36.9 -10.25 3.55  texture duct  sides 8
 box min 24.5 -10.26 2.9  max 26.5 -10.2 3.4  texture sign-control-room  fit    # above the stairs
 box min 26.6 -10.26 2.9  max 27.1 -10.2 3.4  texture sign-arrow-up  fit
 box min 42.8 -26.26 4.1  max 44.8 -26.2 4.6  texture sign-keep-clear  fit    # above the opening for the track
-# Control room, look: the pane and the frame of the window, frames of the doors, a concrete base and a top edge on the front toward the yard, a sign, and plaster on the inside of the outer wall
-box min 19.97 2.1 4.5  max 20.03 11.9 6.9  texture glass-dirty    # solid: nobody climbs out
+# Control room, look: three breakable panes and the frame of the window, frames of the doors, a concrete base and a top edge on the front toward the yard, a sign, and plaster on the inside of the outer wall
+entity breakable  name control-window-1  touch true  pieces glass
+box min 19.7 2.1 4.5  max 20.3 4.45 6.9  texture glass-dirty  entity control-window-1
+entity breakable  name control-window-2  touch true  pieces glass
+box min 19.7 4.55 4.5  max 20.3 9.45 6.9  texture glass-dirty  entity control-window-2
+entity breakable  name control-window-3  touch true  pieces glass
+box min 19.7 9.55 4.5  max 20.3 11.9 6.9  texture glass-dirty  entity control-window-3
 box min 19.7 2 4.4  max 20.3 12 4.5  texture metal-painted
 box min 19.7 2 6.9  max 20.3 12 7  texture metal-painted
 box min 19.7 2 4.5  max 20.3 2.1 6.9  texture metal-painted
@@ -1164,7 +1225,7 @@ model lamp-wall at -19.8 -15.6 2.4  turn 90  solid none
 light at -19.3 -15.6 2.2  color 255 214 140  brightness 2  radius 5
 model lamp-post at -4.5 -25.2 0  turn 90  solid none
 box min -4.56 -25.26 0  max -4.44 -25.14 5  texture metal-painted  unseen
-light at -4 -25.2 4.4  color 255 214 140  brightness 3  radius 9
+light at -4 -25.2 4.82  color 255 214 140  brightness 3  radius 9
 model lamp-post at 14.1 4.6 0  turn 90  solid none
 box min 14.04 4.54 0  max 14.16 4.66 5  texture metal-painted  unseen
-light at 14.6 4.6 4.4  color 255 214 140  brightness 3  radius 9
+light at 14.6 4.6 4.82  color 255 214 140  brightness 3  radius 9
