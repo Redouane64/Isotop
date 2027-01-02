@@ -419,7 +419,10 @@ box min 40.9 22.9 7  max 41 23 8  texture metal-painted  unseen
 light at 28 27 9  color 255 200 140  brightness 2  radius 16
 # Ground: slabs from -2.8 to 0 for the whole walled area, with holes for the channel and the pool
 box min -50.2 -38.2 -2.8  max -20 -28 0  texture concrete-wall  on +z asphalt-wet
-box min -50.2 -28 -2.8  max -20 -8 0  texture concrete-wall  on +z concrete-floor    # workshop
+box min -50.2 -28 -2.8  max -23 -8 0  texture concrete-wall  on +z concrete-floor    # workshop
+box min -23 -28 -2.8  max -20 -19.7 0  texture concrete-wall  on +z concrete-floor
+box min -23 -17.3 -2.8  max -20 -8 0  texture concrete-wall  on +z concrete-floor
+box min -23 -19.7 -1.8  max -20 -17.3 0  texture concrete-wall  on +z concrete-floor
 box min -50.2 -8 -2.8  max -20 8 0  texture concrete-wall  on +z asphalt-wet
 box min -50.2 8 -2.8  max -20 40.2 0  texture concrete-wall  on +z concrete-floor    # bunker
 box min -20 -38.2 -2.8  max 20 -21 0  texture concrete-wall  on +z asphalt-wet
@@ -435,7 +438,10 @@ box min 20 18 -2.8  max 50.2 40.2 0  texture concrete-wall  on +z asphalt-wet   
 # Ground: floor of the exit tunnel, east of the outer wall
 box min 50.2 -38.2 -1  max 125.2 -30.8 0  texture concrete-wall  on +z concrete-floor
 # Ground: from -5 to -2.8, with holes for the channel, the pool and the flooded tunnel (2.2 x 2.2 m)
-box min -50.2 -38.2 -5  max -20 40.2 -2.8  texture concrete-wall
+box min -50.2 -38.2 -5  max -23 40.2 -2.8  texture concrete-wall
+box min -23 -38.2 -5  max -20 -19.7 -2.8  texture concrete-wall
+box min -23 -17.3 -5  max -20 40.2 -2.8  texture concrete-wall
+box min -23 -19.7 -5  max -20 -17.3 -4.2  texture concrete-wall
 box min -20 -38.2 -5  max 20 -21 -2.8  texture concrete-wall
 box min -20 -16 -5  max 20 40.2 -2.8  texture concrete-wall
 box min 20 -38.2 -5  max 28.9 -19.6 -2.8  texture concrete-wall
@@ -449,9 +455,25 @@ box min 32.9 -38.2 -5  max 36 -25.1 -2.8  texture concrete-wall
 box min 35.1 -25.1 -5  max 36 -18 -2.8  texture concrete-wall
 box min 36 -38.2 -5  max 50.2 40.2 -2.8  texture concrete-wall
 # Ground: bottom of the channel, the flooded tunnel and the pool
-box min -20 -25.1 -5.5  max 36 -14 -5  texture concrete-floor
-# Water: still west of the bridge; east of it the stream pulls swimmers through the flooded tunnel into the pool
-water min -20 -21 -5  max -3 -16 -0.3  texture water
+box min 20 -25.1 -5.5  max 36 -14 -5  texture concrete-floor
+box min -20 -25.1 -5.8  max 20 -14 -5.3  texture concrete-floor
+# Curved underwater canal floor (smooth U-trough from x -20 to 20)
+arch min -20 -21.4 -5.4  max 20 -15.6 -0.2  texture concrete-floor  along x  from 180 to 360  thickness 0.4  sides 24  smooth
+# Underwater outflow pipe in the west canal wall (x -20, y -18.5, z -3.0): dark recessed bore + flanged nozzle
+box min -23 -19.7 -4.2  max -22.5 -17.3 -1.8  texture asphalt-wet
+arch min -22.5 -20.25 -4.75  max -20.01 -16.75 -1.25  texture asphalt-wet  along x  from 0 to 360  thickness 0.67  sides 24  smooth
+arch min -22.5 -19.58 -4.08  max -19.22 -17.42 -1.92  texture asphalt-wet  along x  from 0 to 360  thickness 0.08  sides 24  smooth
+arch min -20.0 -20.25 -4.75  max -19.80 -16.75 -1.25  texture metal-painted  along x  from 0 to 360  thickness 0.67  sides 24  smooth
+arch min -19.80 -19.72 -4.22  max -19.22 -17.28 -1.78  texture metal-plate  along x  from 0 to 360  thickness 0.14  sides 24  smooth
+arch min -19.44 -19.92 -4.42  max -19.20 -17.08 -1.58  texture container-rust  along x  from 0 to 360  thickness 0.20  sides 24  smooth
+# Water: powerful stream from the west outflow pipe pushes east; east of the bridge it pulls through the flooded tunnel into the pool
+water min -22.5 -19.6 -4.1  max -20 -17.4 -1.9  texture water-fast  current 5 0 0
+water min -20 -21 -5  max -12 -16 -0.3  texture water-fast  current 5 0 0
+water min -12 -21 -5  max -3 -16 -0.3  texture water-fast  current 3 0 0
+# Pipe outflow jet forces: push players and objects east (+x) and prevent entering the pipe
+force min -22.5 -19.6 -4.1  max -18.5 -17.4 -1.9  throw 18 0 0  push 60 0 0
+force min -18.5 -19.7 -4.1  max -15.5 -17.3 -1.9  throw 11 0 0  push 35 0 0
+force min -15.5 -20.0 -4.3  max -12.0 -17.0 -1.5  throw 6 0 0  push 20 0 0
 water min -3 -21 -5  max 15 -16 -0.3  texture water-fast  switch stream  current 2 0 0
 water min 15 -21 -5  max 20 -19 -0.3  texture water-fast  switch stream  current 1.5 2 -2    # a funnel to the opening
 water min 15 -19 -5  max 20 -18 -0.3  texture water-fast  switch stream  current 3 0 -2
