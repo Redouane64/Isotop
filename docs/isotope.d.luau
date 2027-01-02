@@ -677,6 +677,15 @@ declare function set_light(carrier: any, radius: number, color: vector?, brightn
 --- For: scripts
 declare function set_shine(entity: Entity, pattern: string): ()
 
+--- Gives something a sound that goes on without a pause and moves along with it, until `take_sound` or until it is gone. Each has one at most. Setting another volume or distance changes the one that is heard, without starting it again, and setting the same one again changes nothing. 128 can go on at once, counting each `sound_source` of the map, and one more is a mistake.
+--- @param carrier A player, an entity with shapes, or the number of a flight from `launch`
+--- @param sound As for `play_sound`
+--- @param distance How many metres away it becomes silent, up to 1000. 22 unless given
+--- @param volume From 0 for silent to 1 for as loud as the file. 1 unless given
+--- @param fade How many seconds it takes to come, to go and to change, up to 60. 0.5 unless given
+--- For: scripts
+declare function set_sound(carrier: any, sound: string, distance: number?, volume: number?, fade: number?): ()
+
 --- Changes how strong the wind, conveyors, jump pads and currents are that an entity switches. It begins a quarter of a second later, so that every player feels it at the same moment as they see it. To change it slowly, say how long it takes instead of calling this again and again. A `flow` and a `rotor` decide this themselves: activate them, or set the `strength` of a flow.
 --- @param entity One that forces or water of the map name
 --- @param strength From -1 to 1: 1 is as strong as the map says, 0 is off, and less than 0 goes the other way
@@ -794,6 +803,11 @@ declare function strike(entity: Entity, strength: number, push: vector?, player:
 --- @param carrier As for `set_light`
 --- For: scripts
 declare function take_light(carrier: any): ()
+
+--- Ends the sound that `set_sound` gave, which fades out. Without one, nothing happens.
+--- @param carrier As for `set_sound`
+--- For: scripts
+declare function take_sound(carrier: any): ()
 
 --- Puts a player somewhere at once, standing still. Use `push` afterwards to give them speed. They need room there: without it, nothing happens, and the script can try again in a later step. Other functions find them there from now on. If they have fallen, they stand up there.
 --- @param player Which one

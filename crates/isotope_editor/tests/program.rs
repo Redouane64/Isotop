@@ -1717,6 +1717,25 @@ fn an_agent_saves_a_group_and_places_it_twice() {
 }
 
 #[test]
+fn a_map_uses_every_sound_in_a_list() {
+    let agent = Agent::new("sound-list");
+    agent.create_game();
+    let sounds = agent.0.join("game/sounds");
+    fs::create_dir_all(&sounds).unwrap();
+    for name in ["drip-1", "drip-2", "drop"] {
+        fs::write(sounds.join(format!("{name}.wav")), "").unwrap();
+    }
+    let map = "isotope-map 1\nspawn at 0 0 0\nentity random_sound sound \"drip-1 drip-2\"\n";
+    fs::write(agent.0.join("game/maps/cave.map"), map).unwrap();
+    let list = agent.done(&["list-assets", "--folder", "game", "--kind", "sound"]);
+    let assets = list["assets"].as_array().unwrap();
+    for (name, used) in [("drip-1", true), ("drip-2", true), ("drop", false)] {
+        let asset = assets.iter().find(|asset| asset["name"] == name).unwrap();
+        assert_eq!(asset["used"], used, "{name}");
+    }
+}
+
+#[test]
 fn an_agent_places_models_alone_and_in_a_group() {
     let agent = Agent::new("place-models");
     agent.create_game();
