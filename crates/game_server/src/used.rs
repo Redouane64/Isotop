@@ -27,7 +27,15 @@ pub enum Used {
 }
 
 impl Server {
-    /// What the last press of the use key of a player reached, once for each press.
+    /// From now on, the server keeps what each press of the use key reached, for
+    /// [`take_used`](Self::take_used). Only programs that test a game need that, and
+    /// finding out why a press reached nothing takes time, so other servers leave it out.
+    pub fn explain_use(&mut self) {
+        self.explains_use = true;
+    }
+
+    /// What the last press of the use key of a player reached, once for each press. `None`
+    /// also without [`explain_use`](Self::explain_use).
     pub fn take_used(&mut self, player: PlayerId) -> Option<Used> {
         let mut players = self.players.iter_mut().flatten();
         players.find(|other| other.id == player)?.used.take()

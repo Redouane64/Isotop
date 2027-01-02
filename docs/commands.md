@@ -41,7 +41,7 @@ Then play it with `isotope-game --project my-game`, or `isotope-editor play-map 
 | `list-texts` | Lists the texts that players read, with their [translations](translations.md#find-what-is-missing), and which are missing |
 | `show-guide` | Shows the guide for `--topic getting-started`, `commands`, `maps`, `materials`, `scripts`, `item-scripts`, `view-scripts`, `menus`, `controls`, `settings`, `translations`, `saves`, `projects` or `export`, or all `script-functions`, `item-functions`, `view-functions`, `entity-types` or `map-statements` |
 | `compile-map` | Builds a map with its light, says what is in it, which lines make many shapes and how long that took, and lists what does not work in it, such as [models](maps.md#models) whose file is missing, or [wrong names in scripts](scripts.md#mistakes). `--quality preview` is coarse but much faster, also for `screenshot`. It writes no file to the project. The [cache](assets.md#the-light-of-maps) of this computer keeps the light, so the game opens the map faster. |
-| `run-game` | Plays a map with the [moves](#moves) you give, faster than real time, and says where the player was after each and [what happened](#what-happened-in-a-game). `--start '{ "position": [4, 2, 1.7], "facing": 90 }'` puts the eyes of the player there instead of at a player start, if there is room. [Several players](#test-with-several-players) can play together. `screenshot` has the same input. |
+| `run-game` | Plays a map with the [moves](#moves) you give, faster than real time, and says where the player was after each and [what happened](#what-happened-in-a-game). `--start '{ "position": [4, 2, 1.6], "facing": 90 }'` puts the eyes of the player there instead of at a player start, if there is room. [Several players](#test-with-several-players) can play together. `screenshot` has the same input. |
 | `replay-game` | Plays a [recorded game](recordings.md#play-it-without-a-window) again and says from when on it is different, if it is. `--must-match` fails then. |
 | `measure-game` | Plays a map with the same input and says [where the time and the memory go](#where-the-time-goes): how long each module needs for a frame, what was drawn, which frames were the slowest, and how good the [connection](#a-bad-connection) was |
 | `play-map` | Opens a window where a person [tries out a map](editor.md#try-out-the-map), also with `--start`. [Several people can play](#several-players), also with a bad connection. It is only on the command line, not for agents that connect, who have `run-game`. |
@@ -312,7 +312,7 @@ These work as the commands for [maps](#change-a-map) do, with revisions and with
 - A move with `use` has `used` in `after`: `reached` is the entity that heard of the key, by its name, or its type if it has none. If it is `null`, `why` gives the reason: nothing to use is within 2 metres, the player looked past an entity, something is in front of it, it has `use false`, or the move before held the key too, which is no new press. Whether an entity that was reached does anything is up to its logic.
 - A player can do 1000 moves, and one move can take 600 seconds. All moves of a player together can take an hour, where one without `seconds` counts as 10.
 - In `run-game`, a move can also [wait for something](#test-with-several-players) with `until`, and write into the chat with `say`.
-- A `start` puts the eyes of the player. If no player has room there, or the floor is further below than a player is tall, `warnings` says where the player began instead, or where they fell to.
+- A `start` puts the eyes of the player, which are 1.63 m above the floor when they stand. If no player has room there, or the floor is further below than a player is tall, `warnings` says where the player began instead, or where they fell to.
 
 ## Test with several players
 
@@ -323,7 +323,7 @@ With `players` instead of `start` and `moves`, `run-game` and `screenshot` play 
             { "to": [3, -4] },
             { "until": { "player": "ben", "finished": 2 }, "seconds": 20 }
         ] },
-        { "name": "ben", "start": { "position": [0, 3, 1.7] }, "moves": [
+        { "name": "ben", "start": { "position": [0, 3, 1.6] }, "moves": [
             { "until": { "entity": "vault", "is": "rested" }, "seconds": 5 },
             { "to": [9, 3] }
         ] }
@@ -343,10 +343,11 @@ A move with `until` ends as soon as what it waits for is so:
 
 - That something came to rest is only known a quarter of a second later.
 - It waits for 10 seconds at most, or as long as `seconds` says. Then the next move begins anyway. Meanwhile, the player stands, or does what the rest of the move says, such as `"forward": 1`, `"duck": true` or `"use": true`. It can't be in one move with `to`.
-- `missed` in the result lists every move that didn't get to its place or waited in vain, with the player, the number of the move from 0, and the reason. If it is empty, everything went as planned.
+- `missed` in the result lists every move that didn't get to its place or waited in vain, with the player, the number of the move from 0, and the reason. If it is empty, everything went as planned. These are the first 50, each with a reason of up to 300 characters, and `missed_left_out` counts the rest.
 - The only player of `moves` can wait in the same way, except for another player. Each place in `after` then has `happened`, and `missed` lists the moves that waited in vain.
 - A property is what the [type of the entity](entity-types.md) or its [script](scripts.md) declares, also with `state`. Numbers are equal only if they are exactly the same, so use `above` and `below` for what is not a whole number.
 - `players` in the result says for each one where they started and how they were `after` each move: the `seconds` since the first move of the game, the position, what the use key reached (`used`), and what they hold (`item`), what they carry (`carries`) and what they control (`controls`).
+- `after` has the last 100 moves of each player, also of the only one, so that a long game does not fill the result. `after_left_out` then says how many came before them, which is the number of the first move that is listed.
 - `events` have the `player` who used, touched, struck or started the entity last, also through a link, and `texts` have the `player` who got them.
 - Who has done all moves stands still, without any key, until the others are done. So give a move that waits to whoever has to hold a key until the end. With `"leaves": true`, the player leaves the game instead.
 - `"joins_after": 5` lets a player join 5 seconds after the first move of the others.

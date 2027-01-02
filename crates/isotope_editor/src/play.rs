@@ -286,6 +286,20 @@ fn is_zero(count: &usize) -> bool {
     *count == 0
 }
 
+/// How many moves of each player come back.
+const MAX_AFTER: usize = 100;
+/// How many moves that missed come back.
+const MAX_MISSED: usize = 50;
+/// How long the message of one of them can be, in characters.
+const MAX_MESSAGE: usize = 300;
+
+/// The last moves of a player, and how many came before them.
+fn newest<T>(mut after: Vec<T>) -> (Vec<T>, usize) {
+    let left_out = after.len().saturating_sub(MAX_AFTER);
+    after.drain(..left_out);
+    (after, left_out)
+}
+
 /// A map that a script asked for.
 #[derive(Serialize, JsonSchema)]
 pub struct NextMap {
@@ -309,13 +323,19 @@ pub struct NextMap {
 struct PlayedAlone {
     /// Where the player appeared. Only with one player.
     start: Standing,
-    /// Where the player was after each move. Only with one player.
+    /// Where the player was after each move: the last 100. Only with one player.
     after: Vec<AfterAlone>,
+    /// How many moves came before those, which is the number of the first move in `after`.
+    #[serde(skip_serializing_if = "is_zero")]
+    after_left_out: usize,
     /// Moves that didn't get to their place, or waited for something that didn't happen in
-    /// time. With several players, it is empty if everything went as planned. With one, it
+    /// time: the first 50. With several players, it is empty if everything went as planned. With one, it
     /// lists only moves that waited, and is missing without any.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     missed: Vec<Missed>,
+    /// How many more moves missed.
+    #[serde(skip_serializing_if = "is_zero")]
+    missed_left_out: usize,
 }
 
 /// A move of the only player.
@@ -333,9 +353,12 @@ struct PlayedTogether {
     /// What became of each player, in the order of the input. Only with several players.
     players: Vec<PlayedOne>,
     /// Moves that didn't get to their place, or waited for something that didn't happen in
-    /// time. With several players, it is empty if everything went as planned. With one, it
+    /// time: the first 50. With several players, it is empty if everything went as planned. With one, it
     /// lists only moves that waited, and is missing without any.
     missed: Vec<Missed>,
+    /// How many more moves missed.
+    #[serde(skip_serializing_if = "is_zero")]
+    missed_left_out: usize,
 }
 
 #[derive(Serialize, JsonSchema)]
@@ -346,8 +369,11 @@ struct PlayedOne {
     joined: f64,
     /// Where that was.
     start: Standing,
-    /// How it was after each move.
+    /// How it was after each move: the last 100.
     after: Vec<After>,
+    /// How many moves came before those, which is the number of the first move in `after`.
+    #[serde(skip_serializing_if = "is_zero")]
+    after_left_out: usize,
     /// When the player left, if they did.
     #[serde(skip_serializing_if = "Option::is_none")]
     left: Option<f64>,
@@ -379,10 +405,10 @@ struct Missed {
     /// Whose move it was. Missing with one player.
     #[serde(skip_serializing_if = "String::is_empty")]
     player: String,
-    /// Which one, counted from 0 as in `after`.
+    /// Which one, counted from 0 as in `after`, and from `after_left_out` if that has it.
     #[serde(rename = "move")]
     number: usize,
-    /// What was missing.
+    /// What was missing, in up to 300 characters.
     message: String,
 }
 
@@ -487,22 +513,32 @@ pub fn run_game(context: &Context, input: RunGame) -> Result<Played, Error> {
             standing: after.standing,
             happened: after.happened,
         };
-        alone = each.next().map(|(_, first, after, _)| PlayedAlone {
-            start: first.standing,
-            after: after.into_iter().map(alone_after).collect(),
-            missed: std::mem::take(&mut game.missed),
+        alone = each.next().map(|(_, first, after, _)| {
+            let (after, after_left_out) = newest(after);
+            PlayedAlone {
+                start: first.standing,
+                after: after.into_iter().map(alone_after).collect(),
+                after_left_out,
+                missed: std::mem::take(&mut game.missed),
+                missed_left_out: game.missed_left_out,
+            }
         });
     } else {
-        let players = each.map(|(name, first, after, left)| PlayedOne {
-            name: name.into(),
-            joined: first.seconds,
-            start: first.standing,
-            after,
-            left,
+        let players = each.map(|(name, first, after, left)| {
+            let (after, after_left_out) = newest(after);
+            PlayedOne {
+                name: name.into(),
+                joined: first.seconds,
+                start: first.standing,
+                after,
+                after_left_out,
+                left,
+            }
         });
         together = Some(PlayedTogether {
             players: players.collect(),
             missed: std::mem::take(&mut game.missed),
+            missed_left_out: game.missed_left_out,
         });
     }
     let world = game.server.world();
@@ -744,6 +780,8 @@ pub struct Game {
     /// When the first move began.
     began: Option<Duration>,
     missed: Vec<Missed>,
+    /// How many more moves missed.
+    missed_left_out: usize,
     network: Box<dyn Network>,
     /// Of the server.
     address: SocketAddr,
@@ -869,6 +907,7 @@ impl Game {
             entity_types: std::mem::take(&mut loaded.entity_types),
         };
         let mut server = Server::new(transport, loaded.physics, config).map_err(Error::failed)?;
+        server.explain_use();
         for (name, value) in rules {
             let set = server.set_rule(name, Some(value.clone().into()));
             let expected = "a rule as in the settings of a server";
@@ -931,6 +970,7 @@ impl Game {
             now: Duration::ZERO,
             began: None,
             missed: Vec::new(),
+            missed_left_out: 0,
             network,
             address,
             maps: Vec::new(),
@@ -1067,11 +1107,13 @@ impl Game {
         (outcome, why): (Outcome, Option<String>),
         watch: &mut impl Watch,
     ) -> Result<(), Error> {
-        if let Some(message) = why {
+        if why.is_some() && self.missed.len() == MAX_MISSED {
+            self.missed_left_out += 1;
+        } else if let Some(message) = why {
             self.missed.push(Missed {
                 player: self.seats[i].name().into(),
                 number: self.seats[i].done,
-                message,
+                message: message.chars().take(MAX_MESSAGE).collect(),
             });
         }
         let used = self.used(i);

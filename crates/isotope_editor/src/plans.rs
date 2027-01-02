@@ -242,10 +242,20 @@ impl Compared<'_> {
 impl std::fmt::Display for Compared<'_> {
     fn fmt(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
         match self {
+            Self::Equals(Plain::Number(value)) => brief(*value).fmt(f),
             Self::Equals(value) => value.fmt(f),
-            Self::Above(limit) => write!(f, "above {limit}"),
-            Self::Below(limit) => write!(f, "below {limit}"),
+            Self::Above(limit) => write!(f, "above {}", brief(*limit)),
+            Self::Below(limit) => write!(f, "below {}", brief(*limit)),
         }
+    }
+}
+
+/// A number for people, which stays short however large or small it is.
+fn brief(number: f64) -> String {
+    let plain = number.to_string();
+    match plain.len() {
+        ..=12 => plain,
+        _ => format!("{number:.3e}"),
     }
 }
 

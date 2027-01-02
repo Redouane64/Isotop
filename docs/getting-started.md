@@ -335,7 +335,7 @@ It walks through the first relic, to the left one, to the right one, and through
 {
   "folder": "vault",
   "output": "vault/won.png",
-  "start": { "position": [9, 0, 1.7] },
+  "start": { "position": [9, 0, 1.6] },
   "moves": [{ "seconds": 1, "forward": 1 }]
 }
 ```
