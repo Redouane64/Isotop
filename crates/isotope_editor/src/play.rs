@@ -66,7 +66,8 @@ pub struct RunGame {
     #[schemars(length(max = MAX_PLAYERS))]
     players: Vec<Plan>,
     /// The rules of the server, which its owner sets and the scripts of the game read: for
-    /// each name a number, `true`, `false` or a text. None unless given.
+    /// each name a number, `true`, `false` or a text, as in the settings of a server. Up to
+    /// 256, and none unless given.
     #[serde(default)]
     #[schemars(length(max = 256))]
     rules: BTreeMap<String, Plain>,
@@ -94,7 +95,7 @@ pub struct Alone {
     /// What the player does, in this order. Stands still for 3 seconds unless
     /// given.
     #[serde(default)]
-    #[schemars(length(min = 1, max = MAX_MOVES))]
+    #[schemars(length(min = 1, max = 100))]
     pub moves: Option<Vec<Move>>,
 }
 
@@ -310,8 +311,9 @@ struct PlayedAlone {
     start: Standing,
     /// Where the player was after each move. Only with one player.
     after: Vec<AfterAlone>,
-    /// Moves that waited for something that didn't happen in time, with the reason. Missing
-    /// if there were none.
+    /// Moves that didn't get to their place, or waited for something that didn't happen in
+    /// time. With several players, it is empty if everything went as planned. With one, it
+    /// lists only moves that waited, and is missing without any.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     missed: Vec<Missed>,
 }
@@ -331,7 +333,8 @@ struct PlayedTogether {
     /// What became of each player, in the order of the input. Only with several players.
     players: Vec<PlayedOne>,
     /// Moves that didn't get to their place, or waited for something that didn't happen in
-    /// time. Empty if everything went as planned. Only with several players.
+    /// time. With several players, it is empty if everything went as planned. With one, it
+    /// lists only moves that waited, and is missing without any.
     missed: Vec<Missed>,
 }
 

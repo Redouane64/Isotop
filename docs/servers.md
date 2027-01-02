@@ -81,7 +81,7 @@ if friendly_fire == nil then
 end
 ```
 
-Ask inside a function such as `started`, because there are no rules yet while the script loads. A script that gets something it didn't expect, such as a text instead of a number, should use its own value. Rules belong to the server, so they are not in [saved games](saves.md).
+Ask inside a function such as `started`, because there are no rules yet while the script loads. A script that gets something it didn't expect, such as a text instead of a number, should use its own value. Rules belong to the server, so they are not in [saved games](saves.md). To try a rule without a server, give it to [`run-game`](commands.md#the-chat-the-rules-and-other-maps) with `--rules`.
 
 ## Commands
 
