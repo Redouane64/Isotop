@@ -144,6 +144,25 @@ function used(self)
 end
 ```
 
+## cover_screen
+
+`cover_screen(color, seconds, player?)`
+
+Fades the view to a color, which then stays, as at the end of a game. View scripts and menus draw over it. `flash_screen` with the same color lets the view come back, and another `cover_screen` changes the color. Who joins later has not seen it.
+
+| Input | Value | Description |
+| --- | --- | --- |
+| `color` | vector | Red, green and blue from 0 to 255, as in maps |
+| `seconds` | number | How long it takes until nothing else is seen, up to 60 |
+| `player` | player, optional | Who sees it. Everyone unless given |
+
+```luau
+function used(self)
+	-- The end: everyone's view turns black within 3 seconds and stays so.
+	cover_screen(vector.zero, 3)
+end
+```
+
 ## create
 
 `create(type, name?) -> entity`

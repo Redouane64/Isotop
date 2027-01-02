@@ -61,7 +61,7 @@ use world::{
 };
 
 /// Raise this whenever packets, movement or game rules change.
-pub const VERSION: u16 = 40;
+pub const VERSION: u16 = 41;
 /// In the first byte of a motion.
 const TURNED: u8 = 0x80;
 /// Instead of the first byte of a motion, for something that follows another mover.
@@ -962,6 +962,7 @@ impl Writer {
                 range,
             } => w.u8(1).vec3(*place).f32(*strength).f32(*range),
             EffectKind::Message(text) => w.u8(2).text(text),
+            EffectKind::Cover([r, g, b]) => w.u8(3).u8(*r).u8(*g).u8(*b),
         }
     }
     /// The first byte has the number of values, and which other parts follow.
@@ -1253,6 +1254,7 @@ impl<'a> Reader<'a> {
         let seconds = self.f32()?;
         let effect = match self.u8()? {
             0 => Effect::flash(self.array()?, seconds),
+            3 => Effect::cover(self.array()?, seconds),
             1 => Effect::shake(self.vec3()?, self.f32()?, seconds, self.f32()?),
             2 => {
                 let text = self.text(Effect::MAX_TEXT)?;
@@ -2942,6 +2944,7 @@ mod tests {
             ]),
             effects(vec![
                 Effect::flash([255, 0, 7], 0.5).unwrap(),
+                Effect::cover([0, 9, 255], 60.0).unwrap(),
                 Effect::shake(Vec3::new(1.0, -2.0, 3.0), 2.5, 1.5, 40.0).unwrap(),
             ]),
             texts(&"é".repeat(ScreenText::MAX_BYTES / 2)),
@@ -3654,7 +3657,8 @@ mod tests {
                 check(shake(), at, &(bad * 100.0).to_le_bytes(), false);
             }
         }
-        check(flash(), kind, &[3], false);
+        check(flash(), kind, &[3], true);
+        check(flash(), kind, &[4], false);
         check(message(), kind + 2, b"x\"y", true);
         for bad in [&b"\n"[..], b"\0", b"\x1b", b"\xff", b"   "] {
             check(message(), kind + 2, bad, false);

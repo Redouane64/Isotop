@@ -431,6 +431,7 @@ pub fn to_client() -> Vec<ToClient> {
             session: 5,
             effects: [
                 Effect::flash([255, 240, 200], 0.5),
+                Effect::cover([0, 0, 0], 3.0),
                 Effect::shake(Vec3::X, 2.0, 1.5, 40.0),
                 Effect::message("Launch in 10", 4.0),
             ]

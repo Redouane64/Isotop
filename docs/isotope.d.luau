@@ -80,6 +80,13 @@ declare function choices(property: string, names: string, descriptions: { string
 --- For: scripts
 declare function controller(entity: Entity): Player?
 
+--- Fades the view to a color, which then stays, as at the end of a game. View scripts and menus draw over it. `flash_screen` with the same color lets the view come back, and another `cover_screen` changes the color. Who joins later has not seen it.
+--- @param color Red, green and blue from 0 to 255, as in maps
+--- @param seconds How long it takes until nothing else is seen, up to 60
+--- @param player Who sees it. Everyone unless given
+--- For: scripts
+declare function cover_screen(color: vector, seconds: number, player: Player?): ()
+
 --- Adds an entity of any type to the world. It has no shapes, and runs from the next step on.
 --- @param type The name of the type
 --- @param name Its own name, if it needs one
@@ -754,8 +761,9 @@ declare function size(entity: Entity): (vector, vector)
 --- @param down How far to move it down. 0 unless given
 --- @param gap Between two texts. 4 unless given
 --- @param height What it can have at most. The oldest texts that don't fit are left out. As high as the screen unless given
+--- @param align Where the lines lie in the width: `start`, which is the left side except for languages that are read from the right, `middle` or `end`. `start` unless given
 --- For: view-scripts
-declare function start_block(place: string, width: number, right: number?, down: number?, gap: number?, height: number?): ()
+declare function start_block(place: string, width: number, right: number?, down: number?, gap: number?, height: number?, align: string?): ()
 
 --- Adds a property that maps can't set. Everything that an entity has to remember belongs in one, because variables of the script are lost when it starts again.
 --- @param property Its name

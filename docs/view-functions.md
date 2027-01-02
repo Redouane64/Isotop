@@ -606,7 +606,7 @@ end
 
 ## start_block
 
-`start_block(place, width, right?, down?, gap?, height?)`
+`start_block(place, width, right?, down?, gap?, height?, align?)`
 
 Starts a block of texts below each other, which `add_text` adds. The engine breaks their lines between words and stacks them, so a script needs no sizes. A block at the top of the screen grows down, and one at the bottom grows up, so that the newest text is always the lowest. It lies over what was drawn before, and under what is drawn later.
 
@@ -618,6 +618,7 @@ Starts a block of texts below each other, which `add_text` adds. The engine brea
 | `down` | number, optional | How far to move it down. 0 unless given |
 | `gap` | number, optional | Between two texts. 4 unless given |
 | `height` | number, optional | What it can have at most. The oldest texts that don't fit are left out. As high as the screen unless given |
+| `align` | text, optional | Where the lines lie in the width: `start`, which is the left side except for languages that are read from the right, `middle` or `end`. `start` unless given |
 
 ```luau
 function draw()

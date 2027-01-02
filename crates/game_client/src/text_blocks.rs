@@ -37,7 +37,7 @@ pub fn draw(
         if text.parts.iter().all(|part| part.text.trim().is_empty()) {
             continue;
         }
-        let parts = prepare(ui, &text.parts, translation);
+        let parts = prepare(ui, &text.parts, block.align, translation);
         let inner = (width - 2.0 * (around + padding(text))).max(1.0);
         let own = ui.measure_parts(&as_parts(&parts), inner).y + 2.0 * padding(text);
         if shown.is_empty() {
@@ -82,13 +82,13 @@ fn padding(text: &BlockText) -> f32 {
 }
 
 /// What the player reads, safe to stand in one line.
-fn prepare(ui: &Ui, parts: &[BlockPart], translation: &Translation) -> Vec<Styled> {
+fn prepare(ui: &Ui, parts: &[BlockPart], align: Align, translation: &Translation) -> Vec<Styled> {
     let parts = parts.iter().map(|part| {
         let text = translation.translate(&part.text);
         let style = TextStyle {
             size: part.size,
             color: part.color,
-            align: Align::Start,
+            align,
             face: face(ui, part.font.as_ref()),
         };
         (ui::untrusted(&text, Translation::MAX_CHARS), style)

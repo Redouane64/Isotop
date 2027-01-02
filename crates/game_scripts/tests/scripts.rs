@@ -420,6 +420,8 @@ fn hostile_calls_are_refused() {
         ("play_sound('a', vector.zero, 1e300)", "from more than 0"),
         ("flash_screen(vector.create(256, 0, 0), 1)", "from 0 to 255"),
         ("flash_screen(vector.zero, 0)", "more than 0 to 60 seconds"),
+        ("cover_screen(vector.create(0, -1, 0), 1)", "from 0 to 255"),
+        ("cover_screen(vector.zero, 61)", "more than 0 to 60 seconds"),
         ("shake_screen(vector.zero, 11, 1)", "10 degrees"),
         ("shake_screen(vector.zero, 1, 1, 1e300)", "1000 metres"),
         ("shake_screen(vector.create(1e30, 0, 0), 1, 1)", "too far"),

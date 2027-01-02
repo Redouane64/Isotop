@@ -114,7 +114,7 @@ Four white lines with a dark edge show the middle of the screen while a map is o
 
 ## Effects
 
-Scripts can [flash and shake the view and write messages](scripts.md#players). `Effects` in `crates/game_client` draws them: flashes below the crosshair, and messages above them, in the upper middle.
+Scripts can [flash, cover and shake the view and write messages](scripts.md#players). `Effects` in `crates/game_client` draws them: flashes and covers below the crosshair, and messages above them, in the upper middle.
 
 ## Displays of a game
 

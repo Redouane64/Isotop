@@ -1129,6 +1129,14 @@ end"#,
         },
     ),
     example(
+        "cover_screen",
+        r#"function used(self)
+	-- The end: everyone's view turns black within 3 seconds and stays so.
+	cover_screen(vector.zero, 3)
+end"#,
+        |after| after.effects == [(EffectKind::Cover([0; 3]), false)],
+    ),
+    example(
         "burst",
         r#"function used(self)
 	-- Fireworks: one as usual, and a green one above.

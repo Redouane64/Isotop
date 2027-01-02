@@ -414,6 +414,7 @@ fn effects_reach_whom_they_are_for_once_and_never_change_where_one_aims() {
             show_message('for one', 5, user(self))
             shake_screen(place(self), 10, 3, 50)
             flash_screen(vector.create(255, 0, 0), 1)
+            cover_screen(vector.create(0, 0, 9), 2, user(self))
         end";
     let map = format!(
         "{ROOM}
@@ -432,11 +433,13 @@ fn effects_reach_whom_they_are_for_once_and_never_change_where_one_aims() {
             let text = EffectKind::Message(text.into());
             effects.iter().filter(|e| *e.kind() == text).count()
         };
-        [effects.len(), count("for all"), count("for one")]
+        let cover = world::Effect::cover([0, 0, 9], 2.0).unwrap();
+        let covers = effects.iter().filter(|e| **e == cover).count();
+        [effects.len(), count("for all"), count("for one"), covers]
     });
     let shown: Vec<_> = shown.collect();
     // Who joins later has missed them.
-    assert_eq!(shown, [[4, 1, 1], [3, 1, 0], [0, 0, 0]]);
+    assert_eq!(shown, [[5, 1, 1, 1], [3, 1, 0, 0], [0, 0, 0, 0]]);
     let after = game.players[0].player().unwrap();
     assert_eq!(
         (before.position, before.velocity),

@@ -12,7 +12,7 @@ use menus::{Action, Context, Did, Heard, Menu, Menus, Needed, Picture, Save, Set
 use platform_api::{ControllerButton, Event, Key, MouseButton};
 use render_api::{Renderer, Target};
 use ui::Ui;
-use world::{Channel, HeardText, PlayerName, TalkText};
+use world::{Channel, HeardText, ListedPlayer, PlayerName, TalkText};
 
 const SIZE: [u32; 2] = [960, 540];
 /// As many as the client keeps.
@@ -50,6 +50,7 @@ struct Game {
     texts: Vec<HeardText>,
     forgotten: u64,
     muted: Vec<u32>,
+    players: Vec<ListedPlayer>,
 }
 
 impl Context for Game {
@@ -64,6 +65,9 @@ impl Context for Game {
     }
     fn action(&self, _: &str) -> Option<Action> {
         None
+    }
+    fn players(&self) -> &[ListedPlayer] {
+        &self.players
     }
     fn heard(&self) -> Heard<'_> {
         Heard {
@@ -520,6 +524,91 @@ fn each_player_has_a_color_for_their_name() {
     assert!(player.is_at(5));
 }
 
+/// The player with this number is the one who reads.
+fn reader(number: u32) -> ListedPlayer {
+    ListedPlayer {
+        number,
+        name: PlayerName::new("Reader").unwrap(),
+        is_you: true,
+        is_muted: false,
+        delay: None,
+        columns: Default::default(),
+    }
+}
+
+#[test]
+fn what_someone_wrote_themselves_can_look_different() {
+    const NAME: [u8; 4] = [13, 2, 3, 255];
+    const FILL: [u8; 4] = [14, 2, 3, 255];
+    const OTHERS: [u8; 4] = [10, 2, 3, 255];
+    let from = |number| HeardText {
+        from: PlayerName::new("Stranger").map(|name| (number, name)),
+        ..heard("c5", "hello")
+    };
+    let look = "own = { color = '#0d0203', fill = '#0e0203' }\nname_colors = ['#0a0203']";
+    let mut player = Player::new(&file(look), 0);
+    player.game.players = vec![reader(7)];
+    player.game.texts = vec![from(7)];
+    player.frame();
+    assert!(player.has(NAME) && player.has(FILL) && !player.has(OTHERS));
+    // The box is as wide as the messages, and the name keeps away from its edges.
+    let bounds = |corners: Vec<[f32; 2]>| {
+        let least = |i: usize| corners.iter().map(|at| at[i]).fold(f32::INFINITY, f32::min);
+        let most = |i: usize| corners.iter().map(|at| at[i]).fold(0.0, f32::max);
+        ([least(0), least(1)], [most(0), most(1)])
+    };
+    let (box_min, box_max) = bounds(player.all_in(FILL));
+    let (name_min, name_max) = bounds(player.all_in(NAME));
+    assert!(
+        box_min[0] < 1.0 && box_max[0] > 350.0,
+        "{box_min:?} {box_max:?}"
+    );
+    assert!(name_min[0] >= box_min[0] + 5.0 && name_min[1] >= box_min[1] + 5.0);
+    assert!(name_max[1] <= box_max[1] - 5.0);
+    let boxed = box_max[1] - box_min[1];
+
+    // Nobody else gets it: neither other players, nor the game, nor the same number before
+    // the game knows who the reader is.
+    player.game.texts = vec![from(8)];
+    player.frame();
+    assert!(player.has(OTHERS) && !player.has(NAME) && !player.has(FILL));
+    player.game.texts = vec![heard("c5", "The train leaves")];
+    player.frame();
+    assert!(player.has(GAME) && !player.has(NAME) && !player.has(FILL));
+    player.game.players.clear();
+    player.game.texts = vec![from(7)];
+    player.frame();
+    assert!(player.has(OTHERS) && !player.has(NAME) && !player.has(FILL));
+
+    // Each of the two works alone, and only a message in a box is taller than others.
+    let height = |more: &str, color: [u8; 4]| {
+        let mut player = Player::new(&file(more), 0);
+        player.game.players = vec![reader(7)];
+        player.game.texts = vec![from(7), from(8)];
+        player.frames();
+        assert!(player.has(color), "{more}");
+        // The newest message is at the bottom, so the one above it begins higher if it is
+        // taller.
+        let name = player.all_in(NAME).into_iter();
+        name.map(|at| at[1]).fold(f32::INFINITY, f32::min)
+    };
+    let plain = height("own = { color = '#0d0203' }", NAME);
+    let both = height("own = { color = '#0d0203', fill = '#0e0203' }", FILL);
+    assert_eq!(both, plain - 6.0);
+    assert_eq!(height("own = { fill = '#0e0203' }", FILL), f32::INFINITY);
+    assert!(boxed > 12.0);
+
+    // Without `own`, the reader's messages are drawn as everyone's.
+    let drawn = |players: Vec<ListedPlayer>| {
+        let mut player = Player::new(&file(""), 0);
+        player.game.players = players;
+        player.game.texts = vec![from(7), from(8)];
+        player.frame();
+        player.drawn
+    };
+    assert_eq!(drawn(vec![reader(7)]), drawn(Vec::new()));
+}
+
 #[test]
 fn an_arabic_message_starts_on_the_right_with_its_name() {
     for more in ["", "names_above = true"] {
@@ -553,6 +642,8 @@ fn mistakes_say_what_belongs_there() {
         ("text = 'a'", "`names_above`"),
         ("name_colors = []", "leave it out"),
         ("name_colors = ['green']", "#rrggbb"),
+        ("own = { fill = 'green' }", "#rrggbb"),
+        ("own = { size = 3 }", "`color`"),
         (
             "name_colors = ['#000000', '#000000', '#000000', '#000000', '#000000', '#000000', \
              '#000000', '#000000', '#000000', '#000000', '#000000', '#000000', '#000000', \

@@ -131,6 +131,7 @@ Each `[[panels]]` holds parts below each other. If they are taller than the pane
 | `width` | From 40 to 4000, but never wider than the screen | 240 |
 | `height` | From 20 to 4000 | As its parts need |
 | `columns` | How many parts are side by side, from 1 to 8. They fill one row after the other. | 1 |
+| `column_widths` | A number from 1 to 100 for each column: its share of the width. With `[3, 1]`, the first of two columns gets three quarters. | All are equally wide |
 | `gap` | Between parts, from 0 to 200 | 8 |
 | `padding` | Between the edge and the parts, from 0 to 200 | 12 |
 | `fill`, `border` | Colors | |
@@ -152,7 +153,7 @@ Each `[[panels.parts]]` has a `kind`. A panel has up to 128.
 | `"saves"` | The saved games | [`does`](#saved-games), and maybe a question; `empty`, a text for when there are none |
 | `"progress"` | How much of a map is loaded | `height`, otherwise 8 |
 | `"say"` | A field to [write to other players](#write-to-other-players) | Maybe `channel`, `text` and `does` |
-| `"messages"` | [What others wrote](#what-others-wrote) | Maybe `height`, `gap`, `channels`, `names`, `names_above`, `game`, `time`, `new` and `empty` |
+| `"messages"` | [What others wrote](#what-others-wrote) | Maybe `height`, `gap`, `channels`, `names`, `name_colors`, `names_above`, `own`, `game`, `time`, `new` and `empty` |
 | `"players"` | [Everyone in the game](#the-list-of-players) | `columns`; maybe `titles`, `sort`, `does` and `empty` |
 | `"servers"` | [Servers to join](#find-servers) | `columns`, `does`; maybe `titles`, `shows`, `other_games` and `empty` |
 | `"address"` | A field for the [address of a server](#find-servers) to join | Maybe `text` |
@@ -258,6 +259,7 @@ A part of the kind `messages` has the last 200 texts that arrived, the newest at
       { channel = "team", label = "Team", color = "#6fb6ff" },
     ]
     names = { color = "#e6b873" }
+    own = { color = "#ffffff", fill = "#ffffff14" }
     game = { color = "#8d99a8", size = 13 }
     time = "{count} min"
     new = "{count} new"
@@ -277,6 +279,7 @@ A part of the kind `messages` has the last 200 texts that arrived, the newest at
 | `names` | How names look: `font`, `size` and `color` | Bold, otherwise as the texts |
 | `name_colors` | Up to 32 colors for the names, so that [each player has one](#a-color-for-each-player) | Names have the `color` of their channel, or else that of `names` |
 | `names_above` | Whether a name stands above its text instead of in front of it | `false` |
+| `own` | How the messages differ that the player wrote themselves: a `color` for the name, which comes before all others, a `fill` for a box behind the message, or both | They look as those of the others |
 | `game` | How the texts look that come from the game itself: `font`, `size` and `color` | A little paler than the others |
 | `time` | A text with `{count}` for the minutes since a message came, such as `"{count} min"`. In the first minute, there is none. | No times |
 | `new` | A text with `{count}` for how many messages came while someone read older ones | Only the number |
