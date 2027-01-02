@@ -631,3 +631,286 @@ fn large_files_are_refused_or_fully_usable() {
     assert!(!is_done, "{answer}");
     assert!(!game.path("materials/large.toml").exists());
 }
+
+#[test]
+fn several_files_are_written_together_or_not_at_all() {
+    let game = Game::new("several");
+    let text = "name = 'Deutsch'\ntexts = { play = 'Spielen' }\n";
+    let (menu, german) = ("menus/main.toml", "texts/german.toml");
+    let files = |files: Value| json!({ "files": files });
+    let written = game.done(
+        "write-files",
+        files(json!([text_input(menu, MENU), text_input(german, text)])),
+    );
+    assert_eq!(written["files"][0]["file"], "game/menus/main.toml");
+    assert_eq!(written["files"][1]["file"], "game/texts/german.toml");
+    assert_eq!(fs::read_to_string(game.path(menu)).unwrap(), MENU);
+    assert_eq!(fs::read_to_string(game.path(german)).unwrap(), text);
+    let revision = &written["files"][0]["revision"];
+    assert_eq!(*revision, json!(project::revision(MENU.as_bytes())));
+
+    let shorter = MENU.replace("text = 'Load'", "text = 'Open'");
+    let replace = |revision: &Value| {
+        let mut input = text_input(menu, &shorter);
+        input["revision"] = revision.clone();
+        input
+    };
+    let french = "texts/french.toml";
+    let unchanged = || {
+        assert_eq!(fs::read_to_string(game.path(menu)).unwrap(), MENU);
+        assert!(!game.path(french).exists());
+    };
+    // One that the game can't read, one that changed meanwhile, and one that is there.
+    for (first, second) in [
+        (replace(revision), text_input(french, "name = [")),
+        (
+            text_input(french, text),
+            replace(&json!("0123456789abcdef")),
+        ),
+        (replace(revision), text_input(german, text)),
+        (text_input(french, text), text_input(french, text)),
+        (text_input(french, text), text_input("../a.toml", text)),
+    ] {
+        game.refused("write-files", files(json!([first, second])));
+        unchanged();
+    }
+    game.refused("write-files", files(json!([])));
+
+    let both = files(json!([replace(revision), text_input(french, text)]));
+    let written = game.done("write-files", both);
+    assert_eq!(written["files"][0]["can_undo"], 1);
+    assert_eq!(fs::read_to_string(game.path(menu)).unwrap(), shorter);
+    assert_eq!(fs::read_to_string(game.path(french)).unwrap(), text);
+    game.done("undo-file", json!({ "file": menu }));
+    assert_eq!(fs::read_to_string(game.path(menu)).unwrap(), MENU);
+}
+
+#[test]
+fn pictures_are_deleted_but_nothing_else_that_has_no_versions() {
+    let game = Game::new("pictures");
+    let drum = include_bytes!("../../../test-files/models/drum.glb");
+    fs::create_dir_all(game.path("models")).unwrap();
+    fs::create_dir_all(game.path("shots/old.png")).unwrap();
+    fs::write(game.0.0.join("a.png"), "theirs").unwrap();
+    for file in ["shot.png", "shots/a.png", "icon.png", "textures/wall.png"] {
+        fs::write(game.path(file), "a picture").unwrap();
+    }
+    for file in ["models/drum.glb", "models/drum.blend", "sounds/a.wav"] {
+        fs::write(game.path(file), drum).unwrap();
+    }
+    fs::create_dir(game.path(".git")).unwrap();
+    fs::write(game.path(".git/a.png"), "theirs").unwrap();
+    let settings = fs::read_to_string(game.path("isotope.toml")).unwrap();
+    fs::write(
+        game.path("isotope.toml"),
+        format!("icon = 'icon.png'\n{settings}"),
+    )
+    .unwrap();
+
+    let delete = |file: &str| json!({ "file": file });
+    let mut kept = vec![
+        "icon.png",
+        "shots/old.png",
+        "shots",
+        "models/drum.glb",
+        "models/drum.blend",
+        "sounds/a.wav",
+        ".git/a.png",
+        "../a.png",
+        "shots/../../a.png",
+    ];
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::symlink;
+        symlink("../a.png", game.path("link.png")).unwrap();
+        symlink("shot.png", game.path("inside.png")).unwrap();
+        kept.extend(["link.png", "inside.png"]);
+    }
+    for file in kept {
+        game.refused("delete-file", delete(file));
+        assert!(game.path(file).exists(), "{file}");
+    }
+    let icon = game.refused("delete-file", delete("icon.png"));
+    assert!(icon.to_string().contains("icon of the game"), "{icon}");
+    let model = game.refused("delete-file", delete("models/drum.glb"));
+    assert!(model.to_string().contains("import-models"), "{model}");
+    assert_eq!(
+        fs::read_to_string(game.0.0.join("a.png")).unwrap(),
+        "theirs"
+    );
+
+    // Not without the user's permission.
+    let args = ["delete-file", "--folder", "game", "--file", "shot.png"];
+    assert_ne!(game.0.json(&args).0, 0);
+    for file in ["shot.png", "shots/a.png", "textures/wall.png"] {
+        let deleted = game.done("delete-file", delete(file));
+        assert_eq!(deleted["file"], format!("game/{file}"));
+        assert!(!game.path(file).exists());
+    }
+    game.refused("delete-file", delete("shot.png"));
+    // A text still needs the version that was read.
+    game.write("menus/main.toml", MENU);
+    game.refused("delete-file", delete("menus/main.toml"));
+    assert!(game.path("menus/main.toml").exists());
+}
+
+#[test]
+fn files_and_projects_are_copied_inside_the_workspace() {
+    let game = Game::new("copies");
+    let agent = &game.0;
+    agent.done(&["create-project", "--folder", "other", "--author", "Bob"]);
+    let other = |file: &str| agent.0.join("other").join(file);
+    fs::write(agent.0.join("a.toml"), "theirs").unwrap();
+    fs::create_dir_all(other("sounds/steps/soft")).unwrap();
+    fs::create_dir_all(other(".git")).unwrap();
+    fs::create_dir_all(other("logs")).unwrap();
+    for (file, text) in [
+        ("menus/chat.toml", MENU),
+        ("sounds/steps/soft/a.wav", "a sound"),
+        ("sounds/.hidden", "secret"),
+        ("textures/wall.png", "a picture"),
+        (".git/config", "secret"),
+        ("logs/a.log", "secret"),
+        ("server.key", "secret"),
+    ] {
+        fs::write(other(file), text).unwrap();
+    }
+    let copy = |files: Value, replace: bool| json!({ "from": "other", "files": files, "replace": replace });
+    let copied = game.done(
+        "copy-from-project",
+        copy(json!(["menus/chat.toml", "sounds"]), false),
+    );
+    let expected = json!([
+        { "file": "game/menus/chat.toml", "replaced": false },
+        { "file": "game/sounds/steps/soft/a.wav", "replaced": false },
+    ]);
+    assert_eq!(copied["files"], expected);
+    assert_eq!(
+        fs::read_to_string(game.path("menus/chat.toml")).unwrap(),
+        MENU
+    );
+    let sound = fs::read_to_string(game.path("sounds/steps/soft/a.wav"));
+    assert_eq!(sound.unwrap(), "a sound");
+    assert!(!game.path("sounds/.hidden").exists());
+
+    // One that is there stops all, unless it may be replaced.
+    fs::write(game.path("menus/chat.toml"), "mine").unwrap();
+    let both = json!(["textures", "menus/chat.toml"]);
+    let refused = game.refused("copy-from-project", copy(both.clone(), false));
+    assert!(refused.to_string().contains("already exists"), "{refused}");
+    assert!(!game.path("textures/wall.png").exists());
+    assert_eq!(
+        fs::read_to_string(game.path("menus/chat.toml")).unwrap(),
+        "mine"
+    );
+    let copied = game.done("copy-from-project", copy(both, true));
+    assert_eq!(copied["files"][0]["replaced"], true);
+    assert_eq!(copied["files"][1]["replaced"], false);
+    assert_eq!(
+        fs::read_to_string(game.path("menus/chat.toml")).unwrap(),
+        MENU
+    );
+    assert!(game.path("textures/wall.png").exists());
+
+    let absolute = agent.0.join("a.toml").to_str().unwrap().to_string();
+    for file in [
+        "../a.toml",
+        "menus/../../a.toml",
+        ".git/config",
+        ".git",
+        "isotope.toml",
+        "server.key",
+        "logs",
+        "logs/a.log",
+        "menus/missing.toml",
+        "",
+        &absolute,
+    ] {
+        game.refused("copy-from-project", copy(json!(["maps", file]), true));
+    }
+    game.refused("copy-from-project", copy(json!([]), true));
+    for from in ["game", "nothing", "../other", "."] {
+        let input = json!({ "from": from, "files": ["maps"], "replace": true });
+        game.refused("copy-from-project", input);
+    }
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::symlink;
+        let outside = agent.0.join("outside");
+        fs::create_dir(&outside).unwrap();
+        fs::write(outside.join("a.wav"), "theirs").unwrap();
+        // Out of the project that has the files, alone and in a folder.
+        symlink(outside.join("a.wav"), other("sounds/link.wav")).unwrap();
+        symlink(&outside, other("linked")).unwrap();
+        for file in ["sounds/link.wav", "sounds", "linked", "linked/a.wav"] {
+            game.refused("copy-from-project", copy(json!([file]), true));
+        }
+        fs::remove_file(other("sounds/link.wav")).unwrap();
+        // Out of the project that gets them.
+        fs::remove_dir_all(game.path("sounds")).unwrap();
+        symlink(&outside, game.path("sounds")).unwrap();
+        game.refused("copy-from-project", copy(json!(["sounds"]), true));
+        fs::remove_dir(game.path("music")).unwrap();
+        symlink(outside.join("a.wav"), game.path("music")).unwrap();
+        fs::remove_file(other("linked")).unwrap();
+        fs::create_dir_all(other("music")).unwrap();
+        fs::write(other("music/a.wav"), "a sound").unwrap();
+        game.refused("copy-from-project", copy(json!(["music"]), true));
+        assert_eq!(fs::read_dir(&outside).unwrap().count(), 1);
+        assert_eq!(fs::read_to_string(outside.join("a.wav")).unwrap(), "theirs");
+    }
+
+    let whole = json!({ "from": "other", "folder": "third", "name": "Third" });
+    let copied = agent.done(&["copy-project", "--input", &whole.to_string()]);
+    let files = copied["files"].as_array().unwrap();
+    for file in [
+        ".gitignore",
+        "isotope.toml",
+        "maps/start.map",
+        "menus/chat.toml",
+    ] {
+        assert!(files.contains(&json!(file)), "{file} is not in {copied}");
+        let copy = fs::read(agent.0.join("third").join(file)).unwrap();
+        assert_eq!(
+            copy == fs::read(other(file)).unwrap(),
+            file != "isotope.toml"
+        );
+    }
+    let third = fs::read_dir(agent.0.join("third")).unwrap();
+    let mut third: Vec<_> = third.map(|entry| entry.unwrap().file_name()).collect();
+    third.sort();
+    let mut expected = vec![
+        ".gitattributes",
+        ".gitignore",
+        "isotope.toml",
+        "maps",
+        "menus",
+    ];
+    expected.extend(["sounds", "textures"]);
+    #[cfg(unix)]
+    expected.insert(5, "music");
+    assert_eq!(third, expected);
+    let checked = agent.done(&["check-project", "--folder", "third"]);
+    assert_eq!(checked["name"], "Third");
+    assert_eq!(
+        agent.done(&["check-project", "--folder", "other"])["name"],
+        "other"
+    );
+
+    // Never into a folder that is there, or out of the workspace.
+    assert_ne!(
+        agent
+            .json(&["copy-project", "--input", &whole.to_string()])
+            .0,
+        0
+    );
+    for (from, folder) in [
+        ("other", "../fourth"),
+        ("../other", "fourth"),
+        ("nothing", "fourth"),
+    ] {
+        let input = json!({ "from": from, "folder": folder }).to_string();
+        assert_ne!(agent.json(&["copy-project", "--input", &input]).0, 0);
+    }
+    assert!(!agent.0.join("fourth").exists());
+}

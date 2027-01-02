@@ -47,6 +47,18 @@ fn each_file_has_its_own_result() {
     fs::write(models.join("drum.glb"), drum).unwrap();
     assert_eq!(warnings(&agent), ["game/models/chair.blend"]);
 
+    // Someone may still be writing them, unless the file is named.
+    let result = agent.done(&IMPORT);
+    assert_eq!(result["models"][0]["state"], "skipped", "{result}");
+    assert_eq!(result["models"][1]["state"], "skipped", "{result}");
+    let named = agent.done(&[&IMPORT[..], &["--model", "models/chair.blend"]].concat());
+    assert_eq!(named["models"][0]["state"], "failed", "{named}");
+    for file in ["chair.blend", "drum.blend"] {
+        let file = fs::File::options().write(true).open(models.join(file));
+        let earlier = std::time::SystemTime::now() - std::time::Duration::from_secs(60);
+        file.unwrap().set_modified(earlier).unwrap();
+    }
+
     let result = agent.done(&IMPORT);
     let [chair, own] = result["models"].as_array().unwrap().as_slice() else {
         panic!("{result}");

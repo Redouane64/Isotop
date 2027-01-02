@@ -409,7 +409,7 @@ fn delete_file(context: &mut Context, input: DeleteFile) -> Result<Deleted, Erro
     } = input;
     let workspace = context.get::<Workspace>()?;
     if is_made(&file) {
-        return delete_made(context, workspace, folder, file);
+        return delete_made(workspace, folder, file);
     }
     let kind = any_kind("file", &file)?;
     let Some(revision) = revision else {
@@ -440,30 +440,24 @@ fn is_made(file: &str) -> bool {
 }
 
 /// Deletes a picture, or a model that `import-models` made and can make again.
-fn delete_made(
-    context: &Context,
-    workspace: &Workspace,
-    folder: String,
-    file: String,
-) -> Result<Deleted, Error> {
+fn delete_made(workspace: &Workspace, folder: String, file: String) -> Result<Deleted, Error> {
     let refused = |message: &str, fix: &str| Error::Failed {
         message: message.into(),
         file: Some(format!("{folder}/{file}")),
         line: None,
         fix: Some(fix.into()),
     };
-    let project = workspace.open(&folder);
-    if let Ok(project) = &project
-        && project.settings.icon.as_deref() == Some(&*file)
-    {
+    let files = workspace.find_files(&folder)?;
+    let settings = project::read_settings(&files).map_err(|error| error.inside(&folder))?;
+    if settings.icon.as_deref() == Some(&*file) {
         let message = "can't be deleted, because it is the icon of the game";
         return Err(refused(message, "name another icon in isotope.toml first"));
     }
-    if file.ends_with(".glb") && !crate::import::is_imported(context, &folder, &file)? {
+    if file.ends_with(".glb") && !crate::import::is_imported(&files, &file) {
         let message = "can't be deleted, because import-models did not make it";
         return Err(refused(message, "delete it yourself, outside of Isotope"));
     }
-    let before = mistakes(workspace, &folder, project)?;
+    let before = mistakes(workspace, &folder, workspace.open(&folder))?;
     workspace.delete_other(&folder, &file)?;
     let after = mistakes(workspace, &folder, workspace.open(&folder))?;
     Ok(Deleted {

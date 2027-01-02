@@ -160,10 +160,9 @@ fn import_models(context: &mut Context, input: ImportModels) -> Result<ImportedM
 }
 
 /// Whether a model of a project, such as `models/guard.glb`, was made by `import-models`.
-pub fn is_imported(context: &Context, folder: &str, model: &str) -> Result<bool, Error> {
-    let files = context.get::<Workspace>()?.find_files(folder)?;
+pub fn is_imported(files: &Folder, model: &str) -> bool {
     let read = Name::new(model).and_then(|name| files.read(&name, Model::MAX_FILE_BYTES));
-    Ok(read.is_ok_and(|bytes| model_gltf::mark(&bytes).is_some()))
+    read.is_ok_and(|bytes| model_gltf::mark(&bytes).is_some())
 }
 
 /// What `check-project` says about Blender files whose models are missing or old. It
@@ -662,6 +661,7 @@ mod tests {
         assert_eq!(made.attachments, ["grip.L", "grip.R"]);
         assert!(made.animations.len() > 7);
         assert_eq!(game.outdated(), [""; 0]);
+        assert!(is_imported(&game.files(), "models/player.glb"));
         assert_eq!(run(&importer).state, State::UpToDate);
         assert_eq!(count(), 1);
 
@@ -719,6 +719,7 @@ mod tests {
         game.write("models/player.glb", PLAYER);
         let (importer, count) = game.counting();
         assert_stops(run(&importer), State::ExportedByHand, "by hand");
+        assert!(!is_imported(&game.files(), "models/player.glb"));
         assert_eq!(count.load(Ordering::Relaxed), 0);
         assert_eq!(game.outdated(), [""; 0]);
         assert!(game.read("models/player.glb") == PLAYER);
