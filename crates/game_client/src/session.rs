@@ -491,6 +491,12 @@ impl Session {
         self.ask(TalkAsk::Say { channel, text })
     }
 
+    /// How many texts and other things that this player asked for the server has not taken
+    /// yet. It takes a text from each player about once a second.
+    pub fn waiting_asks(&self) -> usize {
+        self.talk().map_or(0, Talk::waiting)
+    }
+
     /// Asks the server for no more texts from a player, by their number, or for them again.
     /// [`players`](Self::players) says so once the server has done it. Returns `false` as
     /// [`say`](Self::say) does.

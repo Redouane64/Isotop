@@ -167,6 +167,8 @@ pub struct Watcher {
     lines: usize,
     /// When the player appeared.
     start: u32,
+    /// How many ticks the maps before this one were played.
+    before: u32,
     /// Whether events say which player was behind them.
     names_players: bool,
     /// What somebody waits for, by the name of the entity, and when it happened last.
@@ -201,9 +203,26 @@ impl Watcher {
             wanted: 0,
             lines: 0,
             start: u32::MAX,
+            before: 0,
             names_players: false,
             awaited: HashMap::new(),
         }
+    }
+
+    /// The game goes on in another world, which was made from this map. The one before
+    /// ended at the tick `ticks`.
+    pub fn change_map(&mut self, ticks: u32, world: &World, map: &Map) {
+        let chosen = std::mem::take(&mut self.chosen);
+        let new = Self::new(world, map, chosen);
+        self.known = new.known;
+        self.chosen = new.chosen;
+        self.before = self.before.saturating_add(ticks);
+    }
+
+    /// The tick of the world, counted over all maps of the game, as [`last`](Self::last)
+    /// counts.
+    pub fn tick(&self, world: &World) -> u32 {
+        world.tick().saturating_add(self.before)
     }
 
     /// From now on, events say which player was behind them.
@@ -216,7 +235,7 @@ impl Watcher {
         self.awaited.insert((name.into(), what), None);
     }
 
-    /// The last tick at which this happened, since the world began. It can be noticed a little
+    /// The last tick at which this happened, since the game began. It can be noticed a little
     /// later. `None` also if nobody [waits for it](Self::wait_for).
     pub fn last(&self, name: &str, what: What) -> Option<u32> {
         *self.awaited.get(&(name.into(), what))?
@@ -228,7 +247,7 @@ impl Watcher {
         if let Some(name) = name.filter(|_| !self.awaited.is_empty())
             && let Some(last) = self.awaited.get_mut(&(name.clone(), what))
         {
-            *last = (*last).max(Some(tick));
+            *last = (*last).max(Some(tick.saturating_add(self.before)));
         }
     }
 
@@ -406,6 +425,7 @@ impl Watcher {
                 false => return,
             };
         }
+        let tick = tick.saturating_add(self.before);
         let seconds = f64::from(tick.saturating_sub(self.start)) / f64::from(TICKS_PER_SECOND);
         let player = user_of(world, id).filter(|_| self.names_players);
         let player = player.and_then(|player| world.listed(player));
