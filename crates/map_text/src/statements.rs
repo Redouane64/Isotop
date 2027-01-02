@@ -684,6 +684,24 @@ fn all() -> Vec<Statement> {
             repeats: &[],
             called: "a repeat-model",
         },
+        Statement {
+            name: "saves",
+            description: "A number for saved games, at most once. Raise it after a change with which older ones can't be finished any more: those with another number start the map anew instead of going on. Without this line, it is 0.",
+            values: vec![
+                number(
+                    "saves",
+                    1.0,
+                    Group::Behavior,
+                    "The number. Only whether it is the same counts.",
+                )
+                .range(1.0, u32::MAX.into())
+                .step(1.0)
+                .whole()
+                .required(),
+            ],
+            repeats: &[],
+            called: "saves",
+        },
     ]
 }
 

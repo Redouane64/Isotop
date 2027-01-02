@@ -8,7 +8,7 @@ use map_text::*;
 use world::{Allows, Value};
 
 /// The shortest line of each statement, and `toward`, which a `cone` needs.
-const LINES: [&str; 19] = [
+const LINES: [&str; 20] = [
     "ambient 1 2 3",
     "light at 0 0 3 radius 5 toward 1 0 0",
     "sky",
@@ -28,6 +28,7 @@ const LINES: [&str; 19] = [
     "sweep rails min -1 0 max 1 1 texture a",
     "repeat rails every 2 min -1 -1 -1 max 1 1 1 texture a",
     "repeat-model rails every 2 model barrel",
+    "saves 1",
 ];
 
 fn parse(line: &str) -> Result<String, String> {
@@ -59,10 +60,10 @@ fn all() -> impl Iterator<Item = (&'static str, &'static Statement, &'static Set
 /// The line with a value written in it that our own functions didn't check.
 fn raw(line: &str, setting: &Setting, value: &str) -> String {
     let name = &setting.property.name;
-    match name == "ambient" {
-        true => format!("ambient {value}"),
+    match name.as_str() {
+        "ambient" | "saves" => format!("{name} {value}"),
         // The last one counts.
-        false => format!(
+        _ => format!(
             "{} {name} {value}",
             with_value(line, name, None).unwrap_or(line.into())
         ),
@@ -236,7 +237,7 @@ fn the_parser_knows_only_what_is_described() {
     let mut names: Vec<_> = statements().iter().flat_map(values).collect();
     names.push("unheard-of".into());
     for (line, statement) in LINES.into_iter().zip(statements()) {
-        if statement.name == "ambient" {
+        if ["ambient", "saves"].contains(&statement.name) {
             continue;
         }
         let known = values(statement);
@@ -330,6 +331,7 @@ fn only_the_value_changes() {
         (BOX, "roll", None, BOX),
         (BOX, "fit", Some("false"), BOX),
         ("ambient 1 2 3", "ambient", Some("4 5 6"), "ambient 4 5 6"),
+        ("saves  1 # old", "saves", Some("2"), "saves  2 # old"),
         (
             "spawn at 0 0 0 facing 3 facing 4",
             "facing",
@@ -530,6 +532,13 @@ fn bad_values_are_refused() {
         ),
         ("# nothing", "min", Some("c"), "this line has no values"),
         ("box min 0 0", "max", Some("1 1 1"), "min is missing"),
+        ("saves 1", "saves", None, "saves needs saves"),
+        (
+            "saves 1",
+            "saves",
+            Some("4294967296"),
+            "saves must be from 1 to 4294967295, not 4294967296",
+        ),
     ] {
         assert_eq!(with_value(line, name, value).unwrap_err(), expected);
     }
@@ -732,4 +741,35 @@ fn lights_and_shadows_can_belong_to_an_entity() {
         .map(|i| format!("entity lamp name l{i}\nlight at 0 0 2 radius 5 entity l{i}\n"))
         .collect();
     assert!(map(&many).unwrap_err().message.contains("too many"));
+}
+
+#[test]
+fn a_map_has_at_most_one_number_for_saves() {
+    let map =
+        |rest: &str| map_text::parse(format!("isotope-map 1\nspawn at 0 0 0\n{rest}").as_bytes());
+    assert_eq!(map("").unwrap().saves, 0);
+    for number in [1, 2, 16_777_217, u32::MAX] {
+        assert_eq!(map(&format!("saves {number} # new")).unwrap().saves, number);
+    }
+    for (line, message) in [
+        ("saves", "saves is missing"),
+        ("saves 0", "saves must be from 1 to 4294967295, not 0"),
+        (
+            "saves 4294967296",
+            "saves must be from 1 to 4294967295, not 4294967296",
+        ),
+        ("saves -1", "saves must be a whole number, not \"-1\""),
+        ("saves 1.5", "saves must be a whole number, not \"1.5\""),
+        ("saves two", "saves must be a whole number, not \"two\""),
+        ("saves 1 2", "unexpected \"2\""),
+    ] {
+        let error = map(line).unwrap_err();
+        assert_eq!((error.line, error.message.as_str()), (Some(3), message));
+    }
+    // Also with the same number.
+    for second in [1, 2] {
+        let error = map(&format!("saves 1\n\nsaves {second}")).unwrap_err();
+        assert_eq!(error.line, Some(5));
+        assert_eq!(error.message, "the map already has saves");
+    }
 }

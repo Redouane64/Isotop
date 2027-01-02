@@ -5,7 +5,7 @@
 //! causes or solves.
 
 use crate::edit::{Applied, Read};
-use crate::maps::load_parts;
+use crate::maps::{load_parts, nameless};
 use crate::packs::mistake_in;
 use crate::play::TICK;
 use commands::{Context, Error};
@@ -195,7 +195,8 @@ pub fn compare(
             message: warning.error.to_string(),
             fix: None,
         });
-        warnings.collect()
+        let nameless = nameless(&format!("{folder}/{file}"), map, world.types());
+        warnings.chain(nameless).collect()
     };
     let (before, mut after) = (in_entities(&old), in_entities(new));
     for old in before {

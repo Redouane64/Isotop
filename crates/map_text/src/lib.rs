@@ -392,10 +392,15 @@ fn read_statement(
     match kind {
         "ambient" => {
             map.ambient = words.color()?;
-            match words.next() {
-                Some(extra) => Err(format!("unexpected {extra:?}").into()),
-                None => Ok(()),
+            end(words)
+        }
+        "saves" => {
+            if map.saves != 0 {
+                let fix = "keep one line with saves, the one with the highest number";
+                return Err(Mistake::new("the map already has saves".into(), fix));
             }
+            map.saves = shapes::whole_number(words, "saves", 1, u32::MAX as usize)? as u32;
+            end(words)
         }
         "light" => light(map, parts, line, known, words),
         "sky" => sky(map, known, words),
@@ -429,6 +434,13 @@ fn read_statement(
             }
             Ok(())
         }
+    }
+}
+
+fn end(words: &mut Words) -> Result<(), Mistake> {
+    match words.next() {
+        Some(extra) => Err(format!("unexpected {extra:?}").into()),
+        None => Ok(()),
     }
 }
 

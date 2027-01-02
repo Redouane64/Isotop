@@ -261,18 +261,18 @@ fn words(setting: &Setting, value: Option<&str>) -> Result<Option<Vec<String>>, 
 /// As the parser reads it.
 fn check_number(setting: &Setting, word: &str) -> Result<(), String> {
     let Property { name, allows, .. } = &setting.property;
-    let number: f32 = match setting.is_whole {
-        true => word.parse::<u32>().map(|n| n as f32).ok(),
-        false => word.parse().ok(),
-    }
-    .ok_or_else(|| {
-        let kind = if setting.is_whole {
-            "whole number"
-        } else {
-            "number"
+    if setting.is_whole {
+        let number = word.parse::<u64>();
+        let number = number.map_err(|_| format!("{name} must be a whole number, not {word:?}"))?;
+        return match allows.min.zip(allows.max) {
+            Some((min, max)) if !(min..=max).contains(&(number as f64)) => {
+                Err(format!("{name} must be from {min} to {max}, not {word}"))
+            }
+            _ => Ok(()),
         };
-        format!("{name} must be a {kind}, not {word:?}")
-    })?;
+    }
+    let number = word.parse::<f32>();
+    let number = number.map_err(|_| format!("{name} must be a number, not {word:?}"))?;
     if !number.is_finite() {
         return Err(format!("{name} must be a finite number, not {word}"));
     }

@@ -291,7 +291,12 @@ pub fn angle(words: &mut Words, what: &str) -> Result<f32, String> {
     words.number(what, -360.0, 360.0)
 }
 
-fn whole_number(words: &mut Words, what: &str, min: usize, max: usize) -> Result<usize, String> {
+pub fn whole_number(
+    words: &mut Words,
+    what: &str,
+    min: usize,
+    max: usize,
+) -> Result<usize, String> {
     let word = words.word(what)?;
     match word.parse::<usize>() {
         Ok(n) if (min..=max).contains(&n) => Ok(n),

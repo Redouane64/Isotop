@@ -65,6 +65,7 @@ For a whole game, read the [map](../examples/last-train/maps/start.map) of `exam
 | `sweep PATH` | A rail, a road or a wall [along a path](#rails-roads-and-tunnels). `min LEFT UP`, `max LEFT UP` and `texture NAME` are required. |
 | `repeat PATH` | A box [again and again along a path](#sleepers-and-lamps), such as sleepers. `every`, `min X Y Z`, `max X Y Z` and `texture NAME` are required. |
 | `repeat-model PATH` | A model [again and again along a path](#sleepers-and-lamps), such as lamps. `every` and `model NAME` are required. |
+| `saves N` | A [number for saved games](#saved-games), at most once. |
 | `entity TYPE` | Something that a module of the game brings to life. Any number of properties may follow, each a name and a value. |
 
 These shapes, from `box` to `hull`, also take:
@@ -898,6 +899,14 @@ A group is a part of a map that is used more than once. It is a file in the fold
 After the first line, it has the same lines as a map, but only shapes, models, water, ladders, forces, lights, player starts, paths, what follows them, and entities. A shape or model can only belong to an entity in the same file, and follow a path in it. A file can have up to 1 MiB, and the limits below apply too.
 
 [The editor](editor.md#use-something-again) and [commands](commands.md#use-a-part-of-a-map-again) save groups and place them. They then copy the lines into the map, move them, and give entities and paths names that are still free. A train brings the path that it names into a group. A copy of it in the same map shares the path instead, unless you copy the path with it. A map doesn't mention the groups that it was made with, and the game never reads them.
+
+## Saved games
+
+    saves 2
+
+Players can go on with a [saved game](saves.md) after you change a map. After a big change, such as another way through it, an old one may be impossible to finish. Then write this line, or raise its number, which goes from 1 to 4294967295. Saved games with another number start the map anew instead of going on. Without the line, the number is 0.
+
+Saved games recognize an entity by its name. One without a name is new to them once you change it in the map. So if the map has this line, `compile-map` and the editor point out entities without a name that remember something, such as a door or anything with a [`state`](script-functions.md#state).
 
 ## Limits
 

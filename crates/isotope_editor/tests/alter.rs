@@ -1034,3 +1034,67 @@ fn a_closed_path_gets_rails_and_a_train_and_compile_map_says_what_is_in_its_way(
     let expected = format!("the train goes through the shape on line {wall} from ");
     assert!(hit.starts_with(&expected), "{hit}");
 }
+
+#[test]
+fn the_number_for_saves_is_set_and_stays() {
+    let game = Game::new("saves");
+    let made = game.after(json!([
+        { "add": [{ "kind": "saves", "values": { "saves": 3 } }] },
+        { "new": 0, "set": { "saves": 4294967295u32 } },
+        { "names": ["hall"], "move": [1, 0, 0] },
+    ]));
+    assert!(made.ends_with("crate\nsaves 4294967295\n"), "{made}");
+
+    game.write(&format!("{MAP}saves 2  # new way out\n"));
+    game.done(
+        "change-things",
+        json!({ "steps": [{ "names": ["bell"], "delete": true }] }),
+    );
+    assert!(game.text().ends_with("saves 2  # new way out\n"));
+
+    let (message, _) = game.refused(json!([{ "add": ["saves 1", "saves 2"] }]));
+    assert!(message.contains("already has saves"), "{message}");
+    let zero = json!([{ "add": [{ "kind": "saves", "values": { "saves": 0 } }] }]);
+    let (message, _) = game.refused(zero);
+    assert!(message.contains("must be from 1"), "{message}");
+}
+
+#[test]
+fn entities_that_saves_do_not_recognize_are_reported() {
+    let game = Game::new("nameless");
+    let about_names = |answer: &Value, list: &str| -> Vec<(Option<u64>, String)> {
+        let warnings = answer[list].as_array().unwrap().iter();
+        let warnings = warnings.map(|w| (w["line"].as_u64(), w["message"].as_str().unwrap()));
+        let found = warnings.filter(|(_, message)| message.contains("no name"));
+        found.map(|(line, text)| (line, text.to_owned())).collect()
+    };
+    let compiled = |text: &str| {
+        game.write(text);
+        let compiled = game.done("compile-map", json!({ "quality": "preview" }));
+        about_names(&compiled, "warnings")
+    };
+    // What has a name is fine, and a teleporter remembers nothing.
+    let more = "entity music\nentity music name \"\"\nentity music name song\nentity teleporter\n";
+    let text = format!("{MAP}{more}");
+    assert_eq!(compiled(&text), []);
+    let message = "this music has no name, so saved games don't recognize it after a change of it";
+    let expected = [11, 12].map(|line| (Some(line), message.to_owned()));
+    assert_eq!(compiled(&format!("{text}saves 1\n")), expected);
+
+    // So does the command that made one.
+    let steps = json!({ "steps": [{ "add": ["entity music"] }] });
+    let made = game.done("change-things", steps);
+    assert_eq!(
+        about_names(&made, "warnings"),
+        [(Some(16), message.to_owned())]
+    );
+    let named = json!({ "revision": made["revision"], "steps": [{ "lines": [11], "set": { "name": "other" } }] });
+    let named = game.done("change-things", named);
+    assert_eq!(about_names(&named, "warnings"), []);
+    assert_eq!(about_names(&named, "solved").len(), 1);
+
+    let many = compiled(&format!("{MAP}saves 1\n{}", "entity music\n".repeat(23)));
+    assert_eq!(many.len(), 21);
+    let last = "3 more entities that remember something have no name";
+    assert_eq!(many[20], (None, last.to_owned()));
+}
