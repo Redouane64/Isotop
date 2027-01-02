@@ -595,7 +595,11 @@ Nothing about rails or levers is built in: the lever, a signal and blades that m
 
 #### What is checked
 
-`compile-map` lists a `path` that doesn't exist, a train, a follower or a stop more than 5 metres away from its path, a path that is shorter than `axles`, and a bend whose radius is smaller than `axles`. It also tries the whole path, and says where the shapes of the train would go through others: `the train goes through the shape on line 41 from 12.3 m to 14.0 m on its path "rails", first near 12.3 0 0`. Its own rails don't count, nor anything less than 5 cm deep, or shapes that move. Such a train passes through the wall in the game, but the players in it can't. It only tries the path that the train begins on. To try another one that it can switch to, name that as its `path` for a moment.
+`compile-map` lists a `path` that doesn't exist, a train, a follower or a stop more than 5 metres away from its path, a path that is shorter than `axles`, and a bend whose radius is smaller than `axles`. It also tries the whole path, and says where the shapes of the train would go through others: `the train goes through the shape on line 41 from 12.3 m to 14.0 m on its path "rails", first near 12.3 0 0`. Its own rails don't count, nor anything less than 5 cm deep, or shapes that move. Such a train passes through the wall in the game, but the players in it can't.
+
+- **Every entity with shapes and a `path`** is tried, whatever its type is called, so also one that a script moves with [`follow_path`](script-functions.md#follow_path). For a type of a script, it goes from one end of the path to the other, turns as `follow_path` does by itself, and takes `axles` and `faces` from properties with these names if the type has them.
+- **Other paths that it can take** are tried too: each one that is the same as its own, as [switching tracks](#switch-tracks) needs it, somewhere with room for the whole train, and from there each one that is the same as that. The warning then says `on another path that it can take, "side"`. The rails of all these paths don't count.
+- **A path that shares no track with it** is only tried if the entity names it in another property that [means a path](script-functions.md#means), such as a `siding` of a type of your own. A script that sends something to a path which the map doesn't tell of is not found out. To try such a path, name it as the `path` for a moment.
 
 This draws a closed path, lays rails, and puts a small train and a stop on them:
 

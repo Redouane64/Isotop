@@ -8,10 +8,10 @@ use crate::maps::rounded;
 use glam::{Quat, Vec3};
 use map_api::{Brush, Map};
 use paths::{Path, Paths};
-use physics_api::{Follow, Motion, Pose, Way};
+use physics_api::{Faces, Follow, Motion, Pose, Way};
 use project::Warning;
 use std::collections::BTreeMap;
-use world::World;
+use world::{EntityId, Meaning, Role, World};
 
 /// How far apart the places are at which a path is tried, in metres.
 const STEP: f64 = 0.25;
@@ -26,6 +26,11 @@ const RAILS: f32 = 0.25;
 const MAX_HITS: usize = 20;
 /// Keeps a hostile map from taking forever. In numbers that are compared, so less than a second.
 const MAX_WORK: usize = 300_000_000;
+/// How far apart the places are at which something is tried to change to another path, in
+/// metres.
+const SWITCH_STEP: f64 = 0.5;
+/// Longer ways are tried at places further apart.
+const MAX_SWITCH_STEPS: f64 = 400.0;
 
 /// Where an entity can go, with all that moves along with it.
 #[derive(Clone)]
@@ -34,6 +39,8 @@ pub struct Ride {
     pub entity: usize,
     /// Indices into `Map::movers`, and how they move.
     moves: Vec<(usize, Motion)>,
+    /// The other paths that its properties name, by their numbers.
+    named: Vec<u16>,
 }
 
 impl Ride {
@@ -81,17 +88,66 @@ pub fn rides(world: &World, map: &Map) -> Vec<Ride> {
     let mover = |id| world.body(id).ok().map(|body| body.mover);
     let ids = world.ids().filter_map(|id| Some((id, mover(id)?)));
     let rides = ids.filter_map(|(id, first)| {
-        let tour = world.tour(id).ok()?.into_iter();
+        let tour = match world.type_of(id).ok()?.can_tour() {
+            true => world.tour(id).ok()?,
+            false => along_path(world, id).into_iter().collect(),
+        };
         let moves: Vec<_> = tour
+            .into_iter()
             .filter_map(|(id, motion)| Some((mover(id)?, motion)))
             .collect();
         let goes = moves.iter().any(|(_, motion)| motion.leads_away());
         goes.then(|| Ride {
             entity: map.movers[first].entity,
             moves,
+            named: named_paths(world, id),
         })
     });
     rides.collect()
+}
+
+/// The whole path that the `path` of an entity names, for a type that doesn't say where it
+/// goes, such as one of a script. That leads its shapes with `follow_path`, which takes
+/// `axles` and `faces` as these properties say if the type has them, and otherwise turns
+/// everywhere around its middle.
+fn along_path(world: &World, id: EntityId) -> Option<(EntityId, Motion)> {
+    let (number, path) = world.paths().find(world.get(id, "path").ok()?)?;
+    let axles = world.get(id, "axles").unwrap_or(0.0).max(0.0);
+    let faces = world.get(id, "faces").ok().and_then(Faces::named);
+    let home = world.home_on(id, path, axles).ok()?;
+    let (from, to) = path.room(axles).unwrap_or((home, home + path.length()));
+    let follow = Follow {
+        path: number,
+        home,
+        home_path: number,
+        from,
+        to,
+        start: 0,
+        enter: 0.0,
+        speed: 1.0,
+        gain: 1.0,
+        axles: axles as f32,
+        faces: faces.unwrap_or(Faces::Everywhere),
+    };
+    Some((id, follow.into()))
+}
+
+/// The paths that an entity names in other properties than `path`.
+fn named_paths(world: &World, id: EntityId) -> Vec<u16> {
+    let Ok(entity_type) = world.type_of(id) else {
+        return Vec::new();
+    };
+    let properties = entity_type.properties().iter().filter(|property| {
+        let names_path = property.allows.meaning == Some(Meaning::Path);
+        names_path && property.role == Role::Setting && property.name != "path"
+    });
+    let names = properties.filter_map(|property| world.get::<&str>(id, &property.name).ok());
+    let mut paths: Vec<u16> = names
+        .filter_map(|name| Some(world.paths().find(name)?.0))
+        .collect();
+    paths.sort_unstable();
+    paths.dedup();
+    paths
 }
 
 /// A piece of a path where something goes through a shape.
@@ -104,6 +160,8 @@ pub struct Hit {
     /// Distances on the path, in metres. The second can be past the end of a closed one.
     pub from: f64,
     pub to: f64,
+    /// It is not the path that the entity begins on, but one that it can change to.
+    pub is_other: bool,
     /// Of the shape or model, if the file has lines.
     line: Option<usize>,
     /// Where it begins on the path.
@@ -117,8 +175,12 @@ impl Hit {
             Some(line) => format!("the shape on line {line}"),
             None => "a shape".into(),
         };
+        let path = match self.is_other {
+            true => "another path that it can take",
+            false => "its path",
+        };
         format!(
-            "goes through {shape} from {:.1} m to {:.1} m on its path",
+            "goes through {shape} from {:.1} m to {:.1} m on {path}",
             self.from, self.to
         )
     }
@@ -130,9 +192,10 @@ impl Hit {
             file: file.into(),
             line: entity.line,
             message: format!(
-                "the {} {} {:?}, first near {x} {y} {z}",
+                "the {} {}{} {:?}, first near {x} {y} {z}",
                 entity.type_name,
                 self.summary(),
+                if self.is_other { "," } else { "" },
                 path.name,
             ),
             fix: Some("make room there, or bend the path around it".into()),
@@ -183,21 +246,33 @@ pub fn hits(map: &Map, rides: &[Ride]) -> Found {
         .chain(still.flat_map(|model| &model.brushes));
     let still: Vec<_> = still.map(|brush| (brush.line, Solid::of(brush))).collect();
     for ride in rides {
-        for &(mover, motion) in &ride.moves {
+        let Some(ways) = ways(ride, &paths, &mut work) else {
+            found.is_cut = true;
+            return found;
+        };
+        // The rails of every path that it can be on.
+        let own: Vec<u16> = ways.iter().filter_map(|moves| first(moves)).collect();
+        let own: Vec<_> = own.iter().filter_map(|n| paths.get(*n)).collect();
+        let moves = ways.iter().enumerate();
+        for (other, &(mover, motion)) in
+            moves.flat_map(|(i, moves)| moves.iter().map(move |m| (i, m)))
+        {
             let Way::Follow(follow) = motion.way() else {
                 continue;
             };
-            let Some(path) = paths.get(follow.path) else {
+            let (Some(path), Some(home_path)) =
+                (paths.get(follow.path), paths.get(follow.home_path))
+            else {
                 continue;
             };
             let train: Vec<_> = map.solids_of(mover).map(Solid::of).collect();
-            let (home, _) = follow.touch(follow.home, path);
+            let (home, _) = follow.touch(follow.home, home_path);
             let lowest = train.iter().map(|solid| solid.min.z);
             let rails = lowest.fold(f32::MAX, f32::min) - home.z + RAILS;
             let is_rail = |(line, solid): &&(Option<usize>, Solid)| {
-                let own = line.and_then(|line| map.followed_by(line));
-                let is_own = own.is_some_and(|own| own.path == *path);
-                is_own && solid.height_above(path) <= rails
+                let laid = line.and_then(|line| map.followed_by(line));
+                let laid = laid.filter(|laid| own.iter().any(|path| laid.path == **path));
+                laid.is_some_and(|laid| solid.height_above(&laid.path) <= rails)
             };
             let walls: Vec<_> = still.iter().filter(|wall| !is_rail(wall)).collect();
             let way = follow.to - follow.from;
@@ -242,6 +317,7 @@ pub fn hits(map: &Map, rides: &[Ride]) -> Found {
                             path: follow.path.into(),
                             from: at,
                             to: at,
+                            is_other: other > 0,
                             line: *line,
                             place: path.at(at).place,
                         });
@@ -251,6 +327,97 @@ pub fn hits(map: &Map, rides: &[Ride]) -> Found {
         }
     }
     found
+}
+
+/// The number of the path that the first of these follows.
+fn first(moves: &[(usize, Motion)]) -> Option<u16> {
+    match moves.first()?.1.way() {
+        Way::Follow(follow) => Some(follow.path),
+        _ => None,
+    }
+}
+
+/// How everything of a ride moves on each path that it can be on: first as the map has it,
+/// and then on every other path that its properties name, or that is the same as one of
+/// the others where all of it has room, so that it can change there. `None` if that took
+/// too much `work`.
+fn ways(ride: &Ride, paths: &Paths, work: &mut usize) -> Option<Vec<Vec<(usize, Motion)>>> {
+    let mut ways = vec![ride.moves.clone()];
+    let follows = |moves: &[(usize, Motion)]| -> Option<Vec<(usize, Follow)>> {
+        let follows = moves.iter().map(|(mover, motion)| match motion.way() {
+            Way::Follow(follow) => Some((*mover, follow)),
+            _ => None,
+        });
+        follows.collect()
+    };
+    // Only what goes along one path all together can change to another one.
+    if !follows(&ride.moves)
+        .is_some_and(|all| all.iter().all(|f| Some(f.1.path) == first(&ride.moves)))
+    {
+        return Some(ways);
+    }
+    let mut next = 0;
+    while let Some(moves) = ways.get(next).and_then(|moves| follows(moves)) {
+        next += 1;
+        let lead = moves[0].1;
+        let Some(here) = paths.get(lead.path) else {
+            continue;
+        };
+        // How far it reaches behind and ahead of the first one.
+        let ends = moves.iter().map(|(_, follow)| {
+            let (behind, half) = (lead.from - follow.from, f64::from(follow.axles) / 2.0);
+            (-behind - half, -behind + half)
+        });
+        let (back, front) = ends.fold((0.0, 0.0), |(a, b): (f64, f64), (c, d)| {
+            (a.min(c), b.max(d))
+        });
+        let mut number = 0;
+        while let Some(other) = paths.get(number) {
+            let is_tried = ways.iter().any(|moves| first(moves) == Some(number));
+            let mut joins = !is_tried && ride.named.contains(&number);
+            let steps = match is_tried || joins {
+                true => 0,
+                false => ((lead.to - lead.from).abs() / SWITCH_STEP).clamp(1.0, MAX_SWITCH_STEPS)
+                    as usize,
+            };
+            for step in 0..steps {
+                *work = work.checked_sub(100 * (here.parts().len() + other.parts().len()))?;
+                let at = lead.from + (lead.to - lead.from) * (step as f64 + 0.5) / steps as f64;
+                if here.shared(other, at, (at + back, at + front)).is_some() {
+                    joins = true;
+                    break;
+                }
+            }
+            if joins {
+                ways.push(on_path(&moves, number, other));
+            }
+            number += 1;
+        }
+    }
+    Some(ways)
+}
+
+/// The same ride along the whole of another path.
+fn on_path(moves: &[(usize, Follow)], number: u16, path: &Path) -> Vec<(usize, Motion)> {
+    let lead = moves[0].1;
+    let behind = |follow: &Follow| lead.from - follow.from;
+    let (mut from, mut to) = (0.0_f64, path.length());
+    for (_, follow) in moves {
+        if let Some((first, last)) = path.room(follow.axles.into()) {
+            from = from.max(first + behind(follow));
+            to = to.min(last + behind(follow));
+        }
+    }
+    let moves = moves.iter().map(|(mover, follow)| {
+        let follow = Follow {
+            path: number,
+            from: from - behind(follow),
+            to: to.max(from) - behind(follow),
+            ..*follow
+        };
+        (*mover, follow.into())
+    });
+    moves.collect()
 }
 
 /// What matters of a convex shape to find out whether it is in another one.
@@ -348,6 +515,7 @@ impl Solid {
 mod tests {
     use super::*;
     use crate::play::TICK;
+    use world::Meaning;
 
     /// A wagon of 2 m on a straight path along X, 20 m long, and around a corner.
     const LINE: &str = "path line  at 0 0 0  at 20 0 0 radius 4  at 20 20 0\n\
@@ -407,6 +575,131 @@ mod tests {
         assert!(!hits.is_empty() && hits.iter().all(|hit| hit.2 == Some(6)));
         let beside = "sweep line min 0.6 0 max 2 1 texture a\n";
         assert_eq!(found(&format!("{LINE}{beside}")), []);
+    }
+
+    /// A type as a script makes it: shapes and a `path`, and nothing that says where it goes.
+    fn tried_with(cart: world::EntityType, lines: &str) -> Vec<String> {
+        let map = format!("isotope-map 1\nspawn at 0 0 9\n{lines}");
+        let map = map_text::parse(map.as_bytes()).unwrap();
+        let mut registry = modules::assemble(crate::MODULES).unwrap();
+        let mut types: world::EntityTypes = registry.take().unwrap();
+        types.register(cart).unwrap();
+        let mut world = World::new(types, TICK);
+        assert_eq!(game_server::create_entities(&mut world, &map).total, 0);
+        let found = hits(&map, &rides(&world, &map));
+        assert!(!found.is_cut);
+        let warnings = found.warnings("a.map", &map);
+        warnings.into_iter().map(|w| w.message).collect()
+    }
+
+    fn cart() -> world::EntityType {
+        world::EntityType::new("cart", "")
+            .property("path", "", "")
+            .means(Meaning::Path)
+            .needs_shapes()
+    }
+
+    #[test]
+    fn any_type_with_shapes_and_a_path_is_tried() {
+        let cart_on_line = LINE.replace("entity train name train path line axles 1", "");
+        let cart_on_line = format!("{cart_on_line}entity cart name train path line\n");
+        assert_eq!(tried_with(cart(), &cart_on_line), [""; 0]);
+        let wall = "box min 10 -2 0 max 10.5 2 3 texture a";
+        let [hit] = &tried_with(cart(), &format!("{cart_on_line}{wall}"))[..] else {
+            panic!();
+        };
+        let expected = "the cart goes through the shape on line 7 from ";
+        assert!(hit.starts_with(expected), "{hit}");
+        assert!(hit.contains(" on its path \"line\", first near "), "{hit}");
+        // Not one without a path, or with a path that something else is meant to follow.
+        let free = cart_on_line.replace("path line\n", "\n");
+        assert_eq!(tried_with(cart(), &format!("{free}{wall}")), [""; 0]);
+        let other = world::EntityType::new("cart", "")
+            .property("route", "", "")
+            .means(Meaning::Path)
+            .needs_shapes();
+        let route = cart_on_line.replace("path line\n", "route line\n");
+        assert_eq!(tried_with(other, &format!("{route}{wall}")), [""; 0]);
+    }
+
+    /// Two tracks that are the same for 12 m, and a wagon of 2 m that begins on `main`.
+    const POINTS: &str = "path main  at 0 0 0  at 40 0 0\n\
+        path side  at 0 0 0  at 12 0 0 radius 4  at 30 18 0\n\
+        box min 1 -0.5 0.2 max 3 0.5 1.5 texture a entity train\n\
+        entity train name train path main axles 1\n";
+
+    #[test]
+    fn a_path_that_shares_a_track_is_tried_too() {
+        assert_eq!(found(POINTS), []);
+        // On the track that only the other path has.
+        let wall = "box min 24 10 0 max 25 14 3 texture a";
+        let found = tried(&format!("{POINTS}{wall}"));
+        let [hit] = &found.hits[..] else {
+            panic!("{found:?}");
+        };
+        assert!(hit.is_other && hit.path == 1 && hit.line == Some(7));
+        let map = format!("isotope-map 1\nspawn at 0 0 9\n{POINTS}{wall}");
+        let map = map_text::parse(map.as_bytes()).unwrap();
+        let message = &found.warnings("a.map", &map)[0].message;
+        let expected = "the train goes through the shape on line 7 from ";
+        assert!(message.starts_with(expected), "{message}");
+        assert!(
+            message.contains(" on another path that it can take, \"side\", first near "),
+            "{message}"
+        );
+    }
+
+    #[test]
+    fn a_path_that_only_crosses_or_is_too_short_to_change_is_not_tried() {
+        let wall = "box min 24 10 0 max 25 14 3 texture a";
+        // It crosses the first one, and then it touches it the other way round.
+        let crossing = POINTS.replace(
+            "path side  at 0 0 0  at 12 0 0",
+            "path side  at 6 -9 0  at 12 0 0",
+        );
+        assert_eq!(found(&format!("{crossing}{wall}")), []);
+        let back = POINTS.replace(
+            "path side  at 0 0 0  at 12 0 0 radius 4  at 30 18 0",
+            "path side  at 30 18 0  at 12 0 0 radius 4  at 0 0 0",
+        );
+        assert_ne!(back, POINTS);
+        assert_eq!(found(&format!("{back}{wall}")), []);
+        // The same for less than the wagon is long between its axles.
+        let short = POINTS.replace("axles 1", "axles 12");
+        assert_eq!(found(&format!("{short}{wall}")), []);
+        // The path of another train beside it, which shares nothing.
+        let apart = POINTS.replace(
+            "path side  at 0 0 0  at 12 0 0",
+            "path side  at 0 3 0  at 12 3 0",
+        );
+        assert_eq!(found(&format!("{apart}{wall}")), []);
+    }
+
+    #[test]
+    fn the_rails_of_both_tracks_are_no_wall() {
+        let rails = "sweep main min -0.6 -0.1 max -0.4 0.3 texture a\n\
+            sweep side min -0.6 -0.1 max -0.4 0.3 texture a\n";
+        assert_eq!(found(&format!("{POINTS}{rails}")), []);
+    }
+
+    #[test]
+    fn a_path_that_another_property_names_is_tried_too() {
+        let cart = cart().property("siding", "", "").means(Meaning::Path);
+        let wall = "box min 24 10 0 max 25 14 3 texture a";
+        // They meet only at a point, so nothing but the property tells.
+        let lines = "path main  at 0 0 0  at 40 0 0\n\
+            path side  at 0 0 0  at 30 18 0\n\
+            box min 1 -0.5 0.2 max 3 0.5 1.5 texture a entity train\n";
+        let plain = format!("{lines}entity cart name train path main\n{wall}");
+        assert_eq!(tried_with(cart.clone(), &plain), [""; 0]);
+        let named = format!("{lines}entity cart name train path main siding side\n{wall}");
+        let [hit] = &tried_with(cart, &named)[..] else {
+            panic!();
+        };
+        assert!(
+            hit.contains("another path that it can take, \"side\""),
+            "{hit}"
+        );
     }
 
     #[test]
