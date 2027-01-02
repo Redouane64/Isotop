@@ -1541,7 +1541,7 @@ fn a_script_plays_the_sound_of_what_it_hits() {
         play_sound('hit', wall, 30, steel)
         local _, _, _, me, none = trace(vector.create(0, -3, 1), vector.create(0, 3, 1))
         local _, _, _, _, nowhere = trace(from, vector.create(5, 0, 1))
-        set(self, 'result', `{floor} {steel} {me} {none} {nowhere}`)";
+        set(self, 'result', `{floor} {steel} {me ~= nil} {none} {nowhere}`)";
     let mut world = world(&[("test.luau", &at_every_tick(code))]);
     let map = b"isotope-map 1\nspawn at 0 0 0\nbox min -9 -9 -1 max 9 9 0 texture Floor_1\nbox min -9 2 0 max 9 3 4 texture steel";
     let map = map_text::parse(map).unwrap();
@@ -1551,9 +1551,7 @@ fn a_script_plays_the_sound_of_what_it_hits() {
     world.set_players(vec![player(1, [0.0; 3])]);
     let id = world.create("test").unwrap();
     world.step();
-    let result = world.get::<String>(id, "result").unwrap();
-    assert!(result.starts_with("Floor_1 steel player"), "{result}");
-    assert!(result.ends_with("nil nil"), "{result}");
+    assert_eq!(world.get(id, "result"), Ok("Floor_1 steel true nil nil"));
     let sounds = world.sounds().iter();
     let sounds: Vec<_> = sounds.map(|s| (s.range(), s.material())).collect();
     assert_eq!(sounds, [(22.0, Some("Floor_1")), (30.0, Some("steel"))]);

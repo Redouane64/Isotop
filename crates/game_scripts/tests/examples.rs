@@ -851,11 +851,15 @@ end"#,
 	-- What the player points at, if it is close.
 	local player = user(self)
 	if player then
-		local hit, surface, entity, other, part = player_trace(player, player_look(player), 3)
+		local hit, surface, entity, other, part, material =
+			player_trace(player, player_look(player), 3)
 		if other then
 			show_message(`You can reach their {part}`, 2, player)
 		elseif entity == self then
 			show_message("You can reach it", 2, player)
+		elseif hit then
+			-- As the map calls it, such as `bricks`.
+			play_sound("knock", hit, 10, material)
 		end
 	end
 end"#,
@@ -1079,13 +1083,13 @@ end"#,
         "trace",
         r#"function activated(self)
 	local from = place(self)
-	local hit, surface, entity, player = trace(from, from + vector.create(20, 0, 0))
+	local hit, surface, entity, player, material = trace(from, from + vector.create(20, 0, 0))
 	if player then
 		log("a player is in the way")
 	elseif entity then
 		log(`{name(entity)} is in the way`)
 	elseif hit then
-		log("the map is in the way")
+		log(`the map is in the way, with its material {material}`)
 	end
 end"#,
         |after| after.says("a player is in the way"),
