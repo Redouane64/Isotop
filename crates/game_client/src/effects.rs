@@ -28,9 +28,17 @@ const FADE: f32 = 0.5;
 /// What a player sees besides the world, until it is over.
 #[derive(Default)]
 pub struct Effects {
-    flash: Option<Active<[u8; 3]>>,
+    flash: Option<Active<Fill>>,
     shakes: VecDeque<Active<Shake>>,
     messages: VecDeque<Active<String>>,
+}
+
+/// A color over the whole view.
+#[derive(Clone, Copy, PartialEq)]
+struct Fill {
+    color: [u8; 3],
+    /// It comes and stays, instead of going.
+    stays: bool,
 }
 
 struct Shake {
@@ -73,12 +81,35 @@ impl Effects {
             EffectKind::Flash(color) => {
                 let last = self.flash.as_ref();
                 if last.is_none_or(|last| now.saturating_sub(last.since) >= FLASH_PAUSE) {
+                    let what = Fill {
+                        color: *color,
+                        stays: false,
+                    };
                     self.flash = Some(Active {
-                        what: *color,
+                        what,
                         since: now,
                         seconds,
                     });
                 }
+            }
+            EffectKind::Cover(color) => {
+                let what = Fill {
+                    color: *color,
+                    stays: true,
+                };
+                // It must come, but a quick change is a flash too, so it waits for its turn.
+                // The same one again changes nothing.
+                let since = match &self.flash {
+                    Some(last) if last.what == what => return,
+                    Some(last) if last.since > now => last.since,
+                    Some(last) => now.max(last.since + FLASH_PAUSE),
+                    None => now,
+                };
+                self.flash = Some(Active {
+                    what,
+                    since,
+                    seconds,
+                });
             }
             EffectKind::Shake {
                 place,
@@ -142,8 +173,12 @@ impl Effects {
     /// Goes below the crosshair and the numbers.
     pub fn draw_flash(&self, ui: &mut Ui, screen: Rect, now: Duration) {
         if let Some(flash) = &self.flash {
-            let [r, g, b] = flash.what;
-            let alpha = (flash.left(now) * 255.0) as u8;
+            let [r, g, b] = flash.what.color;
+            let share = match flash.what.stays {
+                true => 1.0 - flash.left(now),
+                false => flash.left(now),
+            };
+            let alpha = (share * 255.0) as u8;
             if alpha > 0 {
                 ui.fill(screen, [r, g, b, alpha]);
             }
@@ -198,6 +233,67 @@ mod tests {
         let mut starts = Vec::new();
         for now in (0..5000).step_by(16) {
             effects.start(&Effect::flash([255; 3], 0.01).unwrap(), at(now));
+            let since = effects.flash.as_ref().unwrap().since;
+            if starts.last() != Some(&since) {
+                starts.push(since);
+            }
+        }
+        assert!(starts.len() > 10);
+        for four in starts.windows(4) {
+            assert!(four[3] - four[0] > at(1000), "{four:?}");
+        }
+    }
+
+    #[test]
+    fn a_cover_comes_and_stays_until_a_flash_takes_it_away() {
+        let mut effects = Effects::default();
+        let alpha = |effects: &Effects, now| {
+            let mut ui = Ui::new();
+            let screen = ui.begin([480, 270], 1.0);
+            effects.draw_flash(&mut ui, screen, at(now));
+            let target = render_api::Target::Offscreen {
+                width: 480,
+                height: 270,
+            };
+            let mut renderer = (render_soft::BACKEND.create)(target).unwrap();
+            let overlay = ui.finish(renderer.as_mut()).unwrap();
+            overlay.vertices.first().map(|corner| corner.color)
+        };
+        effects.start(&Effect::cover([1, 2, 3], 2.0).unwrap(), at(1000));
+        assert_eq!(alpha(&effects, 1000), None);
+        assert_eq!(alpha(&effects, 2000), Some([1, 2, 3, 127]));
+        for now in [3000, 4000, 1_000_000] {
+            assert_eq!(alpha(&effects, now), Some([1, 2, 3, 255]));
+        }
+        // The same one again does not begin anew, but another color does.
+        effects.start(&Effect::cover([1, 2, 3], 2.0).unwrap(), at(5000));
+        assert_eq!(alpha(&effects, 5000), Some([1, 2, 3, 255]));
+        effects.start(&Effect::cover([9, 9, 9], 1.0).unwrap(), at(6000));
+        assert_eq!(alpha(&effects, 8000), Some([9, 9, 9, 255]));
+        effects.start(&Effect::flash([9, 9, 9], 1.0).unwrap(), at(8000));
+        assert_eq!(alpha(&effects, 8000), Some([9, 9, 9, 255]));
+        assert_eq!(alpha(&effects, 8500), Some([9, 9, 9, 127]));
+        assert_eq!(alpha(&effects, 9000), None);
+
+        // One that follows a flash at once is not lost: it comes when it may.
+        effects.start(&Effect::flash([255; 3], 0.1).unwrap(), at(10_000));
+        effects.start(&Effect::cover([0; 3], 0.1).unwrap(), at(10_016));
+        effects.start(&Effect::flash([255; 3], 0.1).unwrap(), at(10_032));
+        assert_eq!(alpha(&effects, 10_200), None);
+        assert_eq!(alpha(&effects, 20_000), Some([0, 0, 0, 255]));
+    }
+
+    #[test]
+    fn covers_never_flash_more_than_three_times_in_a_second_either() {
+        let mut effects = Effects::default();
+        let mut starts = Vec::new();
+        for (now, turn) in (0..5000).step_by(16).zip((0u8..=255).cycle()) {
+            let effect = match turn % 3 {
+                0 => Effect::cover([turn; 3], 0.01),
+                1 => Effect::flash([255; 3], 0.01),
+                _ => Effect::cover([0; 3], 0.01),
+            };
+            effects.start(&effect.unwrap(), at(now));
             let since = effects.flash.as_ref().unwrap().since;
             if starts.last() != Some(&since) {
                 starts.push(since);

@@ -164,6 +164,8 @@ end
 
 The server gives everyone their number, and nobody can choose it. So a player has the same color for everybody, in the menu and here, as long as they stay. Two players can share a color: give the list as many as the server has places.
 
+A text is the player's own if its number is [`own_number`](view-functions.md#own_number): `from == own_number()`. So a script can give it another color or box, as [`own`](menus.md#what-others-wrote) does in a menu.
+
 ## Blocks of texts
 
 How wide a text becomes depends on the font and the language. So a script hands its texts to a block, and the engine breaks the lines between words and stacks them:
@@ -178,11 +180,27 @@ How wide a text becomes depends on the font and the language. So a script hands 
 - **Where it grows:** a block at the top grows down, and one at the bottom grows up. The text that was added last is always the lowest.
 - **Too many texts:** with a height, the oldest texts that don't fit are left out whole. A block is never wider or higher than the screen. If even the newest text is higher, its end is cut off.
 - **Languages:** lines begin where reading starts: on the right if the first letter of the text is Arabic, or else on the left.
+- **Other sides:** the last input of `start_block` is `"middle"` for lines with as much room on both sides, or `"end"` for lines that end where the others start.
 - **Below menus:** everything that scripts draw lies below an open menu. [`open_menu`](view-functions.md#open_menu) tells which one it is, so that a script can hide what would show through.
 - **Strangers:** each text and part stays one line that the engine breaks. It can't turn what is around it or look like another part.
 - **Nothing to show:** texts without letters take no room, and a block without texts has no box.
 
 `draw_text`, `add_text` and `add_part` can name a [font](interface.md#fonts): `bold`, or a file of the project such as `fonts/title.ttf` as `title`.
+
+### A text in the middle of the screen
+
+A block at `middle` with lines in the `middle` is what the end of a game needs: several lines that are never wider than the block, whatever the language and the window. Here the server tells with a [shared value](#what-the-server-shares) that the game is over, and covers the view with [`cover_screen`](script-functions.md#cover_screen):
+
+```luau
+function draw()
+	if shared_value("game", "over") then
+		-- 480 wide, with 12 between the texts, in the middle of the screen.
+		start_block("middle", 480, 0, 0, 12, nil, "middle")
+		add_text("The river won", 40, nil, "bold")
+		add_text("The bridge fell before anyone was over it. Whoever wants to try again finds the ranger's boat at the old mill.", 18, vector.create(200, 200, 200))
+	end
+end
+```
 
 ## Sizes of texts and of the window
 

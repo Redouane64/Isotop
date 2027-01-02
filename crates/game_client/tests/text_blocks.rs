@@ -12,7 +12,7 @@ use render_api::Target;
 use std::time::{Duration, Instant};
 use std::{fs, path};
 use texts::{Translation, TranslationFile};
-use ui::{Face, FontModule, Rect, TextStyle, Ui};
+use ui::{Align, Face, FontModule, Rect, TextStyle, Ui};
 use view_scripts::{Back, BlockPart, BlockText, Form, Shape, TextBlock};
 use world::ScreenPlace;
 
@@ -46,6 +46,7 @@ fn block(texts: Vec<BlockText>) -> TextBlock {
         width: 300.0,
         max_height: None,
         gap: 4.0,
+        align: Align::Start,
         back: None,
         texts,
     }
@@ -125,6 +126,36 @@ fn a_long_text_breaks_between_words() {
         ..block(by_hand)
     });
     assert_eq!(all, by_hand);
+}
+
+#[test]
+fn lines_lie_where_the_block_says() {
+    // Two lines: a long one, and a short one that shows where it lies.
+    let words = "sixteen letters sixteen letters sixteen letters sixteen";
+    let lines = |align, place| {
+        let block = TextBlock {
+            align,
+            ..block(vec![plain(words), text(&[part("red", RED, None)])])
+        };
+        let all = drawn(place, block, &Translation::default());
+        let red: Vec<_> = all
+            .iter()
+            .filter(|(_, color)| *color == RED)
+            .copied()
+            .collect();
+        (around(&all), around(&red))
+    };
+    let middle_of = |area: Rect| (area.min + area.max) / 2.0;
+    // The block begins 20 from the left edge and is 300 wide.
+    let (all, red) = lines(Align::Start, ScreenPlace::TopLeft);
+    assert!(red.min.x < 25.0 && all.max.x > 250.0, "{red:?} {all:?}");
+    let (centred, red) = lines(Align::Center, ScreenPlace::TopLeft);
+    assert!((middle_of(red).x - 170.0).abs() < 2.0, "{red:?}");
+    // The long text has several lines, and each has as much room on both sides.
+    assert!(centred.size().y > 2.0 * height_of_a_line());
+    assert!((middle_of(centred).x - 170.0).abs() < 2.0, "{centred:?}");
+    let (_, red) = lines(Align::End, ScreenPlace::TopLeft);
+    assert!(red.max.x > 315.0 && red.max.x <= 321.0, "{red:?}");
 }
 
 #[test]
