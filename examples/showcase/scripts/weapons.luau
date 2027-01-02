@@ -25,7 +25,7 @@ local BLOW = 2
 local throwers = {}
 
 -- A direction up to this many degrees away, evenly over the circle.
-local function scatter(look, degrees)
+local function scatter(look: vector, degrees)
 	local beside = if math.abs(look.z) < 0.9 then vector.create(0, 0, 1) else vector.create(1, 0, 0)
 	local right = vector.normalize(vector.cross(look, beside))
 	local up = vector.cross(right, look)
