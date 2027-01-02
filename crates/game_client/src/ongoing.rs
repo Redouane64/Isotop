@@ -29,7 +29,9 @@ pub struct Humming<'a> {
     /// As in `SeenOngoing`.
     pub number: u32,
     pub sound: &'a OngoingSound,
-    pub place: Vec3,
+    /// `None` if what carries it isn't known at this moment, such as a player who has just
+    /// gone out of sight.
+    pub place: Option<Vec3>,
     /// What makes it, by its position in `Map::movers`.
     pub mover: Option<usize>,
 }
@@ -65,6 +67,7 @@ struct Wanted<'a> {
     name: &'a str,
     volume: f32,
     fade: f32,
+    /// None for the area, and for what stays where it was last.
     place: Option<Place>,
     mover: Option<usize>,
 }
@@ -154,7 +157,8 @@ impl Ongoing {
             voice.follow(wanted().find(|wanted| wanted.number == voice.number));
             voice.pass(passed);
         }
-        for new in wanted() {
+        // What has no place yet waits for it.
+        for new in wanted().filter(|new| new.number.is_none() || new.place.is_some()) {
             if !self.voices.iter().any(|voice| voice.is(&new)) {
                 self.make_room(audio);
                 self.voices.push(Voice::new(&new));
@@ -215,8 +219,8 @@ impl<'a> Wanted<'a> {
             name: sound.name(),
             volume: sound.volume(),
             fade: sound.fade(),
-            place: Some(Place {
-                position: humming.place,
+            place: humming.place.map(|position| Place {
+                position,
                 range: sound.range(),
             }),
             mover: humming.mover,
@@ -466,6 +470,7 @@ mod tests {
         physics: Box<dyn Physics>,
         now: Duration,
         ear: Vec3,
+        /// One whose place is not a number has no known place.
         humming: Vec<(u32, OngoingSound, Vec3, Option<usize>)>,
         areas: Vec<(u32, SoundArea)>,
     }
@@ -500,7 +505,7 @@ box min 50 -9 -9 max 51 9 9 texture a entity door";
                 .map(|(number, sound, place, mover)| Humming {
                     number: *number,
                     sound,
-                    place: *place,
+                    place: place.is_finite().then_some(*place),
                     mover: *mover,
                 })
                 .collect();
@@ -631,6 +636,23 @@ box min 50 -9 -9 max 51 9 9 texture a entity door";
         assert_eq!(player.hear(1), [0.0; 0]);
         player.humming[0] = (1, sound("hum", 0.0, 0.0), Vec3::X, None);
         assert_eq!(player.hear(9), [0.0; 0], "what is silent needs no voice");
+        assert_eq!(player.begun(), 1);
+    }
+
+    #[test]
+    fn a_sound_stays_where_it_was_while_nobody_knows_its_place() {
+        let mut player = Player::new();
+        let hum = |place| vec![(1, sound("hum", 1.0, 0.0), place, None)];
+        player.humming = hum(Vec3::NAN);
+        assert!(player.hear(1).is_empty());
+        player.humming = hum(Vec3::X);
+        assert_eq!(player.hear(1), [1.0]);
+        player.humming = hum(Vec3::NAN);
+        assert_eq!(player.hear(2), [1.0]);
+        assert_eq!(player.only().place.unwrap().position, Vec3::X);
+        player.humming = hum(Vec3::Y);
+        assert_eq!(player.hear(1), [1.0]);
+        assert_eq!(player.only().place.unwrap().position, Vec3::Y);
         assert_eq!(player.begun(), 1);
     }
 

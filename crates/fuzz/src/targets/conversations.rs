@@ -359,7 +359,7 @@ fn run_client(input: &[u8]) -> bool {
             assert!(light.place.is_finite() && light.color.is_finite() && way.is_finite());
         }
         for humming in session.ongoing(now) {
-            assert!(humming.place.is_finite());
+            assert!(humming.place.is_none_or(|place| place.is_finite()));
         }
     }
     session.player().is_some()

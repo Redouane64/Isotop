@@ -149,10 +149,12 @@ pub fn show_ongoing(sounds: &[Humming], areas: &[(u32, SoundArea)]) {
     if !is_on(SOUNDS) {
         return;
     }
-    let sounds = sounds.iter().flat_map(|humming| {
-        let ball = Shape::sphere(humming.place, 2.0 * BALL);
-        [ball, Shape::label(humming.place, humming.sound.name())]
+    let sounds = sounds.iter().filter_map(|humming| {
+        let place = humming.place?;
+        let ball = Shape::sphere(place, 2.0 * BALL);
+        Some([ball, Shape::label(place, humming.sound.name())])
     });
+    let sounds = sounds.flatten();
     let areas = areas.iter().flat_map(|(_, area)| {
         let [min, max] = area.corners();
         let echo = (area.echo() > 0.0).then(|| format!("echo {}", area.echo()));
@@ -662,7 +664,7 @@ entity lamp name hall";
         let humming = Humming {
             number: 1,
             sound: &sound,
-            place: Vec3::X,
+            place: Some(Vec3::X),
             mover: None,
         };
         let corners = [Vec3::ZERO, Vec3::ONE];

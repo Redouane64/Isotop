@@ -1,25 +1,20 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Redhouane Sobaihi
 
-//! What a player hears once a server tells of sounds that go on and of sound areas.
+//! What a player hears of the sounds that go on and the sound areas of a map.
 
 use assets::{Assets, Importers};
 use audio_api::*;
 use controls::PlayerControls;
 use game_client::session::Contact;
 use game_client::{Client, Config, Connection};
-use game_shared::protocol::{Holder, SeenOngoing, ToClient};
 use glam::Vec3;
 use isotope_game::local_server;
-use net_api::Transport;
-use net_memory::{Endpoint, Network};
+use net_memory::Network;
 use platform_api::{Platform, WindowOptions};
 use platform_test::Scripted;
-use std::io;
-use std::net::SocketAddr;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
-use world::{OngoingSound, SoundArea};
 
 /// The lift begins to rise when the player appears.
 const MAP: &[u8] = b"isotope-map 1
@@ -27,59 +22,10 @@ spawn at 0 0 0
 box min -9 -9 -1 max 9 9 0 texture a
 entity door name lift move \"0 0 4\" speed 2 wait -1
 box min 4 -1 0 max 6 1 1 texture a entity lift
-entity trigger min \"-1 -1 0\" max \"1 1 2\" target lift";
-
-/// Adds two packets for the client, as soon as it is in the game.
-struct Teller {
-    inner: Endpoint,
-    server: SocketAddr,
-    waiting: Vec<Vec<u8>>,
-}
-
-impl Transport for Teller {
-    fn send(&mut self, to: SocketAddr, packet: &[u8]) -> io::Result<()> {
-        self.inner.send(to, packet)
-    }
-    fn receive(&mut self, buffer: &mut [u8]) -> io::Result<Option<(usize, SocketAddr)>> {
-        if let Some((size, from)) = self.inner.receive(buffer)? {
-            if let Ok(ToClient::Welcome { session, .. }) = ToClient::decode(&buffer[..size]) {
-                self.waiting = packets(session);
-            }
-            return Ok(Some((size, from)));
-        }
-        Ok(self.waiting.pop().map(|packet| {
-            buffer[..packet.len()].copy_from_slice(&packet);
-            (packet.len(), self.server)
-        }))
-    }
-    fn address(&self) -> io::Result<SocketAddr> {
-        Transport::address(&self.inner)
-    }
-}
-
-fn packets(session: u64) -> Vec<Vec<u8>> {
-    let tick = 1;
-    let sounds = vec![SeenOngoing {
-        number: 1,
-        sound: OngoingSound::new("hum", 20.0, 0.5, 0.0).unwrap(),
-        holder: Holder::Mover(0, Vec3::new(5.0, 0.0, 0.5)),
-    }];
-    let corners = [Vec3::splat(-9.0), Vec3::splat(9.0)];
-    let hall = SoundArea::new(corners, Some("wind"), 0.25, 0.5, 0.0).unwrap();
-    let packets = [
-        ToClient::Ongoing {
-            session,
-            tick,
-            sounds,
-        },
-        ToClient::SoundAreas {
-            session,
-            tick,
-            areas: vec![(2, hall)],
-        },
-    ];
-    packets.map(|packet| packet.encode()).to_vec()
-}
+entity sound_source name hum carrier lift sound hum volume 0.5 distance 20 fade 0
+entity sound_area min \"-9 -9 -9\" max \"9 9 9\" sound wind volume 0.25 echo 0.5 fade 0
+entity trigger min \"-1 -1 0\" max \"1 1 2\" target lift
+entity trigger min \"-1 -1 0\" max \"1 1 2\" delay 3 target hum";
 
 #[derive(Default)]
 struct Recording {
@@ -87,6 +33,7 @@ struct Recording {
     begun: Vec<Play>,
     heights: Vec<f32>,
     echoes: Vec<f32>,
+    stopped: Vec<PlayingId>,
 }
 
 struct Recorder(Arc<Mutex<Recording>>);
@@ -102,9 +49,12 @@ impl Audio for Recorder {
             .unwrap()
             .begun
             .extend(play.repeat.then_some(*play));
-        Ok(PlayingId(0))
+        // Those with a place, and those without.
+        Ok(PlayingId(play.place.is_some().into()))
     }
-    fn stop(&mut self, _: PlayingId) {}
+    fn stop(&mut self, id: PlayingId) {
+        self.0.lock().unwrap().stopped.push(id);
+    }
     fn is_playing(&self, _: PlayingId) -> bool {
         true
     }
@@ -136,11 +86,7 @@ fn what_goes_on_plays_on_its_mover_and_in_its_area() {
     let network = Network::default();
     let physics = physics_classic::BACKEND;
     let (mut server, address) = local_server(&network, physics, types, "test", map(), 1).unwrap();
-    let transport = Box::new(Teller {
-        inner: network.endpoint(),
-        server: address,
-        waiting: Vec::new(),
-    });
+    let transport = Box::new(network.endpoint());
     let recording = Arc::new(Mutex::new(Recording::default()));
     let mut client = Client::new(Config {
         views: Default::default(),
@@ -196,6 +142,8 @@ fn what_goes_on_plays_on_its_mover_and_in_its_area() {
         .map(|play| (play.volume, play.place.map(|place| place.range)))
         .collect();
     assert_eq!(begun, [(0.5, Some(20.0)), (0.25, None)]);
+    // The second trigger turned it off, and the area went on.
+    assert_eq!(recording.stopped, [PlayingId(1)]);
     let heights = &recording.heights;
     assert!(heights.is_sorted() && heights.len() > 60, "{heights:?}");
     assert!((heights.last().unwrap() - 4.5).abs() < 0.01, "{heights:?}");

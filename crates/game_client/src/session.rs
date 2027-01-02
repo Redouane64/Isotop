@@ -1390,24 +1390,21 @@ impl Session {
         world.lights.at(times, self.holders(world, now, look))
     }
 
-    /// The sounds that go on, where they are now. What the server told about something that
-    /// isn't there is left out.
+    /// The sounds that go on, where they are now.
     pub fn ongoing(&self, now: Duration) -> Vec<Humming<'_>> {
         let world = self.world.as_ref();
         let Some(world) = world.filter(|world| !world.ongoing.list().is_empty()) else {
             return Vec::new();
         };
         let holder = self.holders(world, now, [0.0; 2]);
-        let sounds = world.ongoing.list().iter().filter_map(|seen| {
-            Some(Humming {
-                number: seen.number,
-                sound: &seen.sound,
-                place: holder(&seen.holder)?.0,
-                mover: match seen.holder {
-                    Holder::Mover(mover, _) => Some(mover.into()),
-                    _ => None,
-                },
-            })
+        let sounds = world.ongoing.list().iter().map(|seen| Humming {
+            number: seen.number,
+            sound: &seen.sound,
+            place: holder(&seen.holder).map(|(place, _)| place),
+            mover: match seen.holder {
+                Holder::Mover(mover, _) => Some(mover.into()),
+                _ => None,
+            },
         });
         sounds.collect()
     }
