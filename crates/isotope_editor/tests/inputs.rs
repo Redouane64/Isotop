@@ -80,8 +80,9 @@ fn a_game_can_be_long_but_not_endless() {
     );
     let played = play(&agent, json!({ "moves": moves }));
     let after = played["after"].as_array().unwrap();
-    assert_eq!(after.len(), 151);
-    assert_eq!(after[150]["happened"], true, "{}", after[150]);
+    // All 151 were played, and the last 100 come back.
+    assert_eq!((after.len(), &played["after_left_out"]), (100, &json!(51)));
+    assert_eq!(after[99]["happened"], true, "{}", after[99]);
 
     let long = json!({ "seconds": 600 });
     let field = refused(

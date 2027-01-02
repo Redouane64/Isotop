@@ -1394,7 +1394,7 @@ Read-only.
 | `start.used.reached` | text or null | The entity that heard of the key, by its name, or its type if it has none. Whether it reacts is up to its logic. Nothing if the key reached none. |
 | `start.used.why` | text or null | Why it reached nothing. |
 | `start.said` | true or false or null | Whether the line of `say` went on its way to the server. If not, too many lines of this player still waited for it. Missing for moves without `say`. |
-| `after` | a list (each: an object) | Where the player was after each move. Only with one player. |
+| `after` | a list (each: an object) | Where the player was after each move: the last 100. Only with one player. |
 | `after[].position` | a list of 3 items (each: a number) | The middle of the feet, in metres. |
 | `after[].on_ground` | true or false | Whether the player stands on something. |
 | `after[].surface` | text or null | What that is made of, if its material says so. Sounds and effects will depend on it. |
@@ -1404,10 +1404,12 @@ Read-only.
 | `after[].used.why` | text or null | Why it reached nothing. |
 | `after[].said` | true or false or null | Whether the line of `say` went on its way to the server. If not, too many lines of this player still waited for it. Missing for moves without `say`. |
 | `after[].happened` | true or false or null | Whether what the move waited for was so. Missing for moves without `until`. |
-| `missed` | a list (each: an object) | Moves that didn't get to their place, or waited for something that didn't happen in time. With several players, it is empty if everything went as planned. With one, it lists only moves that waited, and is missing without any. |
+| `after_left_out` | a whole number of at least 0 | How many moves came before those, which is the number of the first move in `after`. |
+| `missed` | a list (each: an object) | Moves that didn't get to their place, or waited for something that didn't happen in time: the first 50. With several players, it is empty if everything went as planned. With one, it lists only moves that waited, and is missing without any. |
 | `missed[].player` | text | Whose move it was. Missing with one player. |
-| `missed[].move` | a whole number of at least 0 | Which one, counted from 0 as in `after`. |
-| `missed[].message` | text | What was missing. |
+| `missed[].move` | a whole number of at least 0 | Which one, counted from 0 as in `after`, and from `after_left_out` if that has it. |
+| `missed[].message` | text | What was missing, in up to 300 characters. |
+| `missed_left_out` | a whole number of at least 0 | How many more moves missed. |
 | `players` | a list (each: an object) | What became of each player, in the order of the input. Only with several players. |
 | `players[].name` | text | The name of the player. |
 | `players[].joined` | a number | When the player appeared, in seconds after the first move of the game began. |
@@ -1420,7 +1422,7 @@ Read-only.
 | `players[].start.used.reached` | text or null | The entity that heard of the key, by its name, or its type if it has none. Whether it reacts is up to its logic. Nothing if the key reached none. |
 | `players[].start.used.why` | text or null | Why it reached nothing. |
 | `players[].start.said` | true or false or null | Whether the line of `say` went on its way to the server. If not, too many lines of this player still waited for it. Missing for moves without `say`. |
-| `players[].after` | a list (each: an object) | How it was after each move. |
+| `players[].after` | a list (each: an object) | How it was after each move: the last 100. |
 | `players[].after[].seconds` | a number | When the move ended, in seconds after the first move of the game began. |
 | `players[].after[].position` | a list of 3 items (each: a number) | The middle of the feet, in metres. |
 | `players[].after[].on_ground` | true or false | Whether the player stands on something. |
@@ -1434,6 +1436,7 @@ Read-only.
 | `players[].after[].item` | text or null | The item that the player holds. |
 | `players[].after[].carries` | text or null | The entity that the player carries, by its name, or its type if it has none. |
 | `players[].after[].controls` | text or null | The entity that the player controls, in the same way. |
+| `players[].after_left_out` | a whole number of at least 0 | How many moves came before those, which is the number of the first move in `after`. |
 | `players[].left` | a number or null | When the player left, if they did. |
 | `events` | a list (each: an object) | What entities did, in the order of time. The first 100, unless `events` in the input chooses others. |
 | `events[].seconds` | a number | How long after the player appeared. 0 for what happened before. |

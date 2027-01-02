@@ -2,7 +2,8 @@
 // Copyright (c) 2026 Redhouane Sobaihi
 
 //! What `run-game` says besides where the players got: texts on their screens, what the use
-//! key reached, starts that were moved, lights, chosen events and places of entities.
+//! key reached, starts that were moved, lights, chosen events, places of entities and how
+//! much of a long game comes back.
 
 mod agent;
 
@@ -387,4 +388,50 @@ fn a_game_says_where_entities_are_at_the_end() {
     let input = json!({ "folder": "game", "map": "maps/small.map", "places_of": many });
     let (code, answer) = agent.json(&["run-game", "--input", &input.to_string()]);
     assert_ne!(code, 0, "{answer}");
+}
+
+#[test]
+fn a_long_game_does_not_fill_the_result() {
+    let agent = game("results-bounds", KNOB);
+    let short = json!([{ "seconds": 0.1 }, { "seconds": 0.1, "forward": 1 }]);
+    let played = play(&agent, json!({ "moves": short }));
+    assert_eq!(played["after"].as_array().unwrap().len(), 2, "{played}");
+    assert!(played.get("after_left_out").is_none(), "{played}");
+    assert!(played.get("missed_left_out").is_none(), "{played}");
+
+    // The last 100 moves, so that the end of the game is there.
+    let step = |i: usize| json!({ "seconds": 0.02, "forward": i / 129 });
+    let long = json!((0..130).map(step).collect::<Vec<_>>());
+    let played = play(&agent, json!({ "moves": long }));
+    let after = played["after"].as_array().unwrap();
+    assert_eq!((after.len(), &played["after_left_out"]), (100, &json!(30)));
+    let x = |standing: &Value| standing["position"][0].as_f64().unwrap();
+    assert_eq!(x(&after[98]), x(&played["start"]), "{played}");
+    assert!(x(&after[99]) > x(&after[98]), "{played}");
+
+    let players = json!([{ "name": "anna", "moves": long }, { "name": "ben", "moves": short }]);
+    let played = play(&agent, json!({ "players": players }));
+    let [anna, ben] = &played["players"].as_array().unwrap()[..] else {
+        panic!("{played}");
+    };
+    assert_eq!(anna["after"].as_array().unwrap().len(), 100, "{played}");
+    assert_eq!(anna["after_left_out"], 30, "{played}");
+    assert!(ben.get("after_left_out").is_none(), "{played}");
+
+    // The first 50 moves that missed, each with a short message.
+    let until = json!({ "entity": "shut", "property": "speed", "above": 1e308 });
+    let waits = json!(vec![json!({ "seconds": 0.02, "until": until }); 60]);
+    let played = play(&agent, json!({ "moves": waits }));
+    let missed = played["missed"].as_array().unwrap();
+    assert_eq!((missed.len(), &played["missed_left_out"]), (50, &json!(10)));
+    assert_eq!(missed[49]["move"], 49, "{played}");
+    let message = missed[0]["message"].as_str().unwrap();
+    assert!(message.ends_with("not above 1.000e308"), "{message}");
+
+    let text = "long ".repeat(200);
+    let until = json!({ "entity": "shut", "property": "speed", "equals": text });
+    let waits = json!([{ "seconds": 0.02, "until": until }]);
+    let played = play(&agent, json!({ "moves": waits }));
+    let message = played["missed"][0]["message"].as_str().unwrap();
+    assert_eq!(message.chars().count(), 300, "{message}");
 }
