@@ -145,8 +145,8 @@ pub fn define(list: &mut List) {
     );
 }
 
-/// What has the light, and moves it.
-fn owner(carrier: &Value) -> Result<(Owner, Carrier), String> {
+/// What has a light or a sound, and moves it.
+pub fn owner(carrier: &Value) -> Result<(Owner, Carrier), String> {
     match carrier {
         Value::Player(id) => Ok((Owner::Player(*id), Carrier::Player(*id))),
         Value::Entity(id) => Ok((Owner::Entity(*id), Carrier::Entity(*id))),

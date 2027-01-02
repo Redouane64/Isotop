@@ -17,8 +17,8 @@ use std::rc::Rc;
 use std::time::Duration;
 use world::{
     Allows, Ask, Burst, Carrier, Channel, EffectKind, EntityId, Fall, Light, Listed, Meaning,
-    Player, PlayerId, PlayerName, Said, ScreenPlace, ScreenText, Sent, Shine, Shining, TalkText,
-    Value, World,
+    OngoingSound, Owner, Player, PlayerId, PlayerName, Said, ScreenPlace, ScreenText, Sent, Shine,
+    Shining, TalkText, Value, World,
 };
 
 /// The entity `sample` of the script stands between a player who looks at the
@@ -1200,6 +1200,39 @@ end"#,
             (shining.carrier, shining.fades) == (above, Some(0.8))
                 && after.world.lights().count() == 0
         },
+    ),
+    example(
+        "set_sound",
+        r#"function used(self)
+	-- It hums for whoever is within 12 metres, and gets louder in two seconds.
+	set_sound(self, "hum", 12, 0.25, 2)
+	set_timer(self, 0.3)
+end
+
+function timer(self)
+	set_sound(self, "hum", 12, 1, 2)
+end"#,
+        |after| {
+            let sample = after.find("sample");
+            let hum = OngoingSound::new("hum", 12.0, 1.0, 2.0).unwrap();
+            let sounding = after.world.ongoing_of(Owner::Entity(sample)).unwrap();
+            // Still the first one.
+            sounding.number == 1
+                && (sounding.carrier, &sounding.sound) == (Carrier::Entity(sample), &hum)
+        },
+    ),
+    example(
+        "take_sound",
+        r#"function used(self)
+	set_sound(self, "alarm")
+	set_timer(self, 0.3)
+end
+
+function timer(self)
+	take_sound(self)
+	log("quiet again")
+end"#,
+        |after| after.says("quiet again") && after.world.ongoing().count() == 0,
     ),
     example(
         "debug_line",

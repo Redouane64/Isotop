@@ -5,7 +5,7 @@
 
 use crate::definition::{Definition, NEVER, TIMER};
 use crate::{
-    allowed, carrying, control, drawing, falling, lights, paths, saving, surroundings, talk,
+    allowed, carrying, control, drawing, falling, lights, paths, saving, sounds, surroundings, talk,
 };
 use physics_api::{Motion, Turn};
 use script_api::{Function, Functions, Kind, MAX_LIST, Parameter, Value};
@@ -189,6 +189,7 @@ pub fn functions() -> Functions<Host> {
     falling::define(&mut list);
     carrying::define(&mut list);
     lights::define(&mut list);
+    sounds::define(&mut list);
     saving::define(&mut list);
     talk::define(&mut list);
     drawing::define(&mut list);
