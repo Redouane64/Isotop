@@ -375,3 +375,15 @@ The [Crossfire example](../../examples/crossfire/LICENSE.txt) uses the model by 
 **`last-train-crane.png`**: the crane yard of Last Train from the balcony, with the fuse on its tower.
 
 ![](last-train-crane.png)
+
+**`chat-own.png`**: the chat of `examples/menus` over a game of two players. What the player wrote themselves lies in a box, which the menu chooses with `own`.
+
+![](chat-own.png)
+
+**`water-plain.png`**: the water of the engine in a project without a picture or a material for it: plain and see-through, so that the crate on the bottom shows.
+
+![](water-plain.png)
+
+**`ending.png`**: the end of a game. A script on the server covers the view with `cover_screen`, and a view script writes the last words as a block in the middle.
+
+![](ending.png)

@@ -554,6 +554,30 @@ impl Viewer {
         })
     }
 
+    /// Lets the view scripts draw once more, now that a menu is open over the game, so
+    /// that they can leave out what would disturb below it.
+    fn open_menu(&mut self, seat: &Seat, time: Duration, loaded: &Loaded, menu: &str) {
+        let actions = views::actions(&loaded.controls, |_, _| Pressed {
+            is_held: false,
+            was_pressed: false,
+        });
+        let known = views::known(
+            &seat.session,
+            Some(menu),
+            actions,
+            &loaded.settings,
+            &self.now.translation,
+            view_scripts::Screen {
+                size: glam::Vec2::from(self.size.map(|pixels| pixels as f32)),
+                scale: 1.0,
+                fonts: self.fonts.clone(),
+            },
+        );
+        if let Some(known) = known {
+            self.now.view_scripts.run(known, time);
+        }
+    }
+
     fn follow(&mut self, seat: &mut Seat, time: Duration, loaded: &Loaded, scene: &Scene) {
         let Self {
             now,
@@ -658,6 +682,12 @@ impl Watch for Photographer<'_> {
 impl Photographer<'_> {
     fn take(&mut self, i: usize, game: Option<&Game>) -> Result<(), Error> {
         let Wanted { eyes, shot, .. } = &self.shots[i];
+        if let (Some(menu), Some(game)) = (&shot.menu, game)
+            && let Some(viewer) = self.viewers.get_mut(eyes)
+        {
+            let seat = &game.seats[*eyes];
+            viewer.open_menu(seat, game.end_of_tick(), self.loaded, menu);
+        }
         let Some(Viewer { now, board, .. }) = self.viewers.get_mut(eyes) else {
             return Ok(());
         };

@@ -318,6 +318,20 @@ fn a_menu_is_open_over_the_game() {
     let (_, bare) = mcp.pictures("screenshot", json!({ "folder": "game" }));
     assert!(rest[0].1.pixels != bare[0].1.pixels);
 
+    // The scripts for the view know of the menu, as in the game, and can make room for it.
+    let input = json!({ "folder": "game", "moves": [{ "seconds": 0.2 }], "menu": "pause" });
+    let (_, plain) = mcp.pictures("screenshot", input.clone());
+    fs::create_dir_all(agent.0.join("game/view-scripts")).unwrap();
+    let script = "function draw()
+        if open_menu() == 'pause' then draw_text('top right', 'PAUSE', 0, 0, 40) end
+    end";
+    fs::write(agent.0.join("game/view-scripts/sign.luau"), script).unwrap();
+    let (_, told) = mcp.pictures("screenshot", input);
+    assert!(told[0].1.pixels != plain[0].1.pixels);
+    let moves = json!({ "folder": "game", "moves": [{ "seconds": 0.2 }] });
+    let (_, unsigned) = mcp.pictures("screenshot", moves);
+    assert!(unsigned[0].1.pixels == *without);
+
     let error = mcp.refused("screenshot", json!({ "folder": "game", "menu": "puase" }));
     assert_eq!(error["problems"][0]["field"], "menu", "{error}");
     assert!(error.to_string().contains("pause"), "{error}");

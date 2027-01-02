@@ -279,6 +279,81 @@ shot --folder last-train --output last-train-yard.png --position '[0, -22, 2.2]'
 shot --folder last-train --output last-train-train.png --position '[16, -27.5, 2.6]' --facing 200 --pitch -8 --moves '[{"seconds":0.5}]'
 shot --folder last-train --output last-train-crane.png --position '[36, 21, 6.5]' --facing 150 --pitch -5 --moves '[{"seconds":0.5}]'
 
+# The chat of the example for menus over a game of two: Ana wrote what lies in a box.
+shot --folder menus --output chat-own.png --menu chat --players '[
+    { "name": "Ana", "moves": [{ "seconds": 1, "say": "The gate is open." }, { "seconds": 2 },
+        { "seconds": 1, "say": "Go on, I hold it." }, { "seconds": 1 }] },
+    { "name": "Ben", "start": { "position": [3, 3, 1.6] }, "moves": [{ "seconds": 2 },
+        { "seconds": 1, "say": "On my way!" }, { "seconds": 2 }] }
+]'
+
+# The water of the engine, in a project that has neither a picture nor a material for it.
+"$editor" create-project --folder pool --author Isotope >/dev/null
+cat >pool/maps/start.map <<'MAP'
+isotope-map 1
+
+# A pool in a room, with the water of the engine: no picture, no material.
+
+ambient 60 64 72
+
+box min -1 -1 3.9  max 1 1 4  texture lamp fit
+light at 0 0 3.4  color 255 240 215  brightness 3  radius 12
+
+spawn at -4 -3 0  facing 35
+
+# Ceiling and walls.
+box min -5.5 -4.5  4    max  5.5  4.5 4.5  texture concrete
+box min -5.5 -4.5 -2    max -5    4.5 4    texture bricks
+box min  5   -4.5 -2    max  5.5  4.5 4    texture bricks
+box min -5   -4.5 -2    max  5   -4   4    texture bricks
+box min -5    4   -2    max  5    4.5 4    texture bricks
+
+# The floor around the pool, and its bottom.
+box min -5 -4 -0.5  max -2  4 0    texture tiles
+box min  4 -4 -0.5  max  5  4 0    texture tiles
+box min -2 -4 -0.5  max  4 -2 0    texture tiles
+box min -2  3 -0.5  max  4  4 0    texture tiles
+box min -5 -4 -2    max  5  4 -1.5 texture tiles
+box min -2 -2 -1.5  max -1.9 3 0   texture concrete
+
+# Something on the bottom, to see through the water.
+box min 0.5 -0.5 -1.5  max 1.5 0.5 -0.7  texture crate fit turn 20
+
+water min -1.9 -2 -1.5  max 4 3 -0.25  texture water
+MAP
+shot --folder pool --output water-plain.png --position '[-4.2, -3.4, 2.2]' --facing 38 --pitch -22
+
+# The end of a game: the server covers the view, and a view script writes the last words.
+"$editor" create-project --folder ending --author Isotope >/dev/null
+printf '\nentity game  name game\n' >>ending/maps/start.map
+cat >ending/scripts/game.luau <<'SCRIPT'
+-- Ends the game a moment after it began: the view fades to black and stays.
+entity_type("game", "Ends the game after a while")
+property("after", 1, "Seconds until the end")
+state("over", false, "Whether the game is over")
+share("over")
+
+function started(self)
+	set_timer(self, get(self, "after"))
+end
+
+function timer(self)
+	set(self, "over", true)
+	cover_screen(vector.zero, 1)
+end
+SCRIPT
+cat >ending/view-scripts/end.luau <<'SCRIPT'
+-- The last words, in the middle of the screen, once the server says that the game is over.
+function draw()
+	if shared_value("game", "over") then
+		start_block("middle", 480, 0, 0, 12, nil, "middle")
+		add_text("The river won", 40, nil, "bold")
+		add_text("The bridge fell before anyone was over it. Whoever wants to try again finds the ranger's boat at the old mill.", 18, vector.create(200, 200, 200))
+	end
+end
+SCRIPT
+shot --folder ending --output ending.png --moves '[{ "seconds": 3.5 }]'
+
 cd - >/dev/null
 for picture in "$work"/*.png; do
     name=docs/screenshots/$(basename "$picture")
