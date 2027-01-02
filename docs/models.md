@@ -10,6 +10,8 @@ A model is a shape from a 3D program, such as a chair, or a person with a skelet
 
        isotope-editor screenshot-model --folder my-game --model models/chair.glb --output my-game/chair.png
 
+   `--zoom 3` shows its middle three times as large, and `--facing` and `--pitch` choose the side. The light is the same on every model and bright at the back too, so the colors are those of the model.
+
 4. Put it into a map [with the mouse](editor.md#place-models), or with a line [such as](#in-a-map) `model chair at 2 1 0`.
 
 Without the window, such as for a coding agent, this command imports all files that are new or changed:
