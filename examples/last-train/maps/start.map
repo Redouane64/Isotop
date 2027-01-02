@@ -601,30 +601,15 @@ box min 37.93 26.48 5.00  max 37.99 28.92 6.00  texture fence
 box min 34.00 28.91 6.00  max 38.00 29.01 6.06  texture metal-painted
 box min 37.91 26.40 6.00  max 38.01 29.00 6.06  texture metal-painted
 
-# Crane yard: steel gantry container drop cradle (top 2.6) and open braced steel yellow-fuse tower (top 5)
-# Container drop cradle (x 25..31, y 25.8..28.2, top 2.6)
-box min 25.0 25.8 2.35  max 31.0 28.2 2.60  texture metal-plate  on -y stripes  on +y stripes
-box min 25.0 25.8 2.00  max 31.0 26.15 2.35  texture metal-painted
-box min 25.0 27.85 2.00  max 31.0 28.2 2.35  texture metal-painted
-box min 25.0 26.15 2.00  max 25.35 27.85 2.35  texture metal-painted
-box min 27.8 26.15 2.00  max 28.2 27.85 2.35  texture metal-painted
-box min 30.65 26.15 2.00  max 31.0 27.85 2.35  texture metal-painted
-box min 24.90 25.70 0  max 25.70 26.50 0.35  texture concrete-wall  on +z concrete-floor
-box min 25.02 25.82 0.35  max 25.58 26.38 0.43  texture metal-plate
-box min 25.10 25.90 0.43  max 25.50 26.30 2.00  texture metal-painted
-wedge min 25.50 25.92 1.50  max 26.25 26.28 2.00  drops -x  texture metal-painted
-box min 30.30 25.70 0  max 31.10 26.50 0.35  texture concrete-wall  on +z concrete-floor
-box min 30.42 25.82 0.35  max 30.98 26.38 0.43  texture metal-plate
-box min 30.50 25.90 0.43  max 30.90 26.30 2.00  texture metal-painted
-wedge min 29.75 25.92 1.50  max 30.50 26.28 2.00  drops +x  texture metal-painted
-box min 24.90 27.50 0  max 25.70 28.30 0.35  texture concrete-wall  on +z concrete-floor
-box min 25.02 27.62 0.35  max 25.58 28.18 0.43  texture metal-plate
-box min 25.10 27.70 0.43  max 25.50 28.10 2.00  texture metal-painted
-wedge min 25.50 27.72 1.50  max 26.25 28.08 2.00  drops -x  texture metal-painted
-box min 30.30 27.50 0  max 31.10 28.30 0.35  texture concrete-wall  on +z concrete-floor
-box min 30.42 27.62 0.35  max 30.98 28.18 0.43  texture metal-plate
-box min 30.50 27.70 0.43  max 30.90 28.10 2.00  texture metal-painted
-wedge min 29.75 27.72 1.50  max 30.50 28.08 2.00  drops +x  texture metal-painted
+# Crane yard: ground-level painted drop bay (z 0), 3 yard containers (one angled) and open braced steel yellow-fuse tower (top 5)
+box min 24.85 25.65 0  max 31.15 25.80 0.02  texture stripes
+box min 24.85 28.20 0  max 31.15 28.35 0.02  texture stripes
+box min 24.85 25.80 0  max 25.00 28.20 0.02  texture stripes
+box min 31.00 25.80 0  max 31.15 28.20 0.02  texture stripes
+# Crane yard containers (ground-level, one oriented at a 12-degree angle)
+model container-rust at 25.2 21.8 0  turn 78  solid box
+model container-blue at 23.0 38.1 0  turn 90  solid box
+model container-rust at 34.2 38.1 0  turn 90  solid box
 # Yellow-fuse braced steel watch-tower (x 18..22, y 25..29, top 5, east side open for jumping from container)
 box min 18 25 4.65  max 22 29 5  texture metal-plate  on +x stripes
 box min 18.0 25.0 4.30  max 18.4 29.0 4.65  texture metal-painted
@@ -710,13 +695,14 @@ box min 27 26.2 9.8  max 29 26.5 10.5  texture metal  entity crane-trolley  unse
 box min 27 27.5 9.8  max 29 27.8 10.5  texture metal  entity crane-trolley  unseen
 entity crane_part  name crane-hook
 box min 27.6 26.6 8  max 28.4 27.4 8.4  texture metal  entity crane-hook  unseen
-box min 27.95 26.95 8.4  max 28.05 27.05 15.2  texture metal  entity crane-hook  unseen
-# Crane: the container while it hangs on the hook or stands on the base (its top is then at 5). Hidden while `container-on-wagon` is on the flat wagon.
+box min 27.95 26.95 8.4  max 28.05 27.05 16.5  texture metal  entity crane-hook  unseen
+cylinder min 27.96 26.96 15.0  max 28.04 27.04 16.5  texture metal-painted  sides 8  entity crane-hook
+# Crane: the container while it hangs on the hook or stands on the ground drop bay (z 0). Hidden while `container-on-wagon` is on the flat wagon.
 entity crane_part  name crane-load
 box min 25 25.8 5.6  max 31 28.2 8  texture crate  entity crane-load  unseen
 # Crane: the controls in the cabin. The use key takes them; forward and back move the trolley west and east, left and right the bridge south and north,
 # the right mouse button lifts and the left one lowers. The wagon has to stand on the track at y 34 with the container between x 24.2 and 31.8: `stop-crane-load`.
-entity crane  name crane-controls  bridge crane-bridge  trolley crane-trolley  hook crane-hook  load crane-load  wagon_load container-on-wagon  base "0 0 -3"  from "-2.8 -0.5 0"  to "2.8 9 0"  free 1.6  snap 1  speed 3  lift_speed 2  forward "-1 0 0"  camera "38.6 22 9"  view "-10 8 -6"  aside 60  upward 40  lift secondary  lower primary
+entity crane  name crane-controls  bridge crane-bridge  trolley crane-trolley  hook crane-hook  load crane-load  wagon_load container-on-wagon  base "0 0 -5.6"  from "-2.8 -0.5 0"  to "2.8 9 0"  free 1.6  snap 1  speed 3  lift_speed 2  forward "-1 0 0"  camera "38.6 22 9"  view "-10 8 -6"  aside 60  upward 40  lift secondary  lower primary
 box min 39.1 21.8 6.00  max 39.4 22.2 6.90  texture metal-painted
 box min 39.12 21.82 6.90  max 39.38 22.18 7.02  texture lamp-yellow  fit  entity crane-controls
 # Crane operator tower (x 39..41, y 21..26.4, deck at 6): braced 4-column steel tower, catwalk link from balcony and caged north ladder
@@ -743,7 +729,9 @@ box min 39.01 23.08 6.00  max 39.07 24.92 7.00  texture fence
 box min 40.93 23.08 6.00  max 40.99 26.32 7.00  texture fence
 box min 38.99 23.00 7.00  max 39.09 25.00 7.06  texture metal-painted
 box min 40.91 23.00 7.00  max 41.01 26.40 7.06  texture metal-painted
-box min 40.60 26.32 6.00  max 40.92 26.40 7.06  texture metal-painted
+box min 40.48 26.32 6.00  max 40.56 26.40 7.06  texture metal-painted
+box min 40.56 26.33 6.00  max 40.92 26.39 7.00  texture fence
+box min 40.48 26.31 7.00  max 40.92 26.41 7.06  texture metal-painted
 # Braced 4-column steel tower frame and stepped concrete foundations under cabin and entry deck
 box min 38.90 20.90 0  max 39.45 21.45 0.35  texture concrete-wall  on +z concrete-floor
 box min 40.55 20.90 0  max 41.15 21.45 0.35  texture concrete-wall  on +z concrete-floor
@@ -761,33 +749,46 @@ box min 39.04 21.30 2.85  max 39.26 26.10 3.05  texture metal-painted
 box min 40.74 21.30 2.85  max 40.96 26.10 3.05  texture metal-painted
 box min 39.30 21.04 2.85  max 40.70 21.26 3.05  texture metal-painted
 box min 39.30 26.14 2.85  max 40.70 26.36 3.05  texture metal-painted
-# Open caged vertical steel ladder on the north face of the operator tower (y 26.4)
-ladder min 39.50 26.46 0  max 40.60 26.72 6  facing -90
-box min 39.50 26.36 0  max 40.60 26.40 5.80  texture metal-painted  unseen
-cylinder min 39.44 26.40 0  max 39.50 26.46 6.06  texture metal-painted  along z  sides 8  smooth
-cylinder min 40.60 26.40 0  max 40.66 26.46 6.06  texture metal-painted  along z  sides 8  smooth
-cylinder min 39.50 26.40 0.27  max 40.60 26.46 0.33  texture metal-painted  along x  sides 8  smooth
-cylinder min 39.50 26.40 0.57  max 40.60 26.46 0.63  texture metal-painted  along x  sides 8  smooth
-cylinder min 39.50 26.40 0.87  max 40.60 26.46 0.93  texture metal-painted  along x  sides 8  smooth
-cylinder min 39.50 26.40 1.17  max 40.60 26.46 1.23  texture metal-painted  along x  sides 8  smooth
-cylinder min 39.50 26.40 1.47  max 40.60 26.46 1.53  texture metal-painted  along x  sides 8  smooth
-cylinder min 39.50 26.40 1.77  max 40.60 26.46 1.83  texture metal-painted  along x  sides 8  smooth
-cylinder min 39.50 26.40 2.07  max 40.60 26.46 2.13  texture metal-painted  along x  sides 8  smooth
-cylinder min 39.50 26.40 2.37  max 40.60 26.46 2.43  texture metal-painted  along x  sides 8  smooth
-cylinder min 39.50 26.40 2.67  max 40.60 26.46 2.73  texture metal-painted  along x  sides 8  smooth
-cylinder min 39.50 26.40 2.97  max 40.60 26.46 3.03  texture metal-painted  along x  sides 8  smooth
-cylinder min 39.50 26.40 3.27  max 40.60 26.46 3.33  texture metal-painted  along x  sides 8  smooth
-cylinder min 39.50 26.40 3.57  max 40.60 26.46 3.63  texture metal-painted  along x  sides 8  smooth
-cylinder min 39.50 26.40 3.87  max 40.60 26.46 3.93  texture metal-painted  along x  sides 8  smooth
-cylinder min 39.50 26.40 4.17  max 40.60 26.46 4.23  texture metal-painted  along x  sides 8  smooth
-cylinder min 39.50 26.40 4.47  max 40.60 26.46 4.53  texture metal-painted  along x  sides 8  smooth
-cylinder min 39.50 26.40 4.77  max 40.60 26.46 4.83  texture metal-painted  along x  sides 8  smooth
-cylinder min 39.50 26.40 5.07  max 40.60 26.46 5.13  texture metal-painted  along x  sides 8  smooth
-cylinder min 39.50 26.40 5.37  max 40.60 26.46 5.43  texture metal-painted  along x  sides 8  smooth
-cylinder min 39.50 26.40 5.67  max 40.60 26.46 5.73  texture metal-painted  along x  sides 8  smooth
-arch min 39.20 25.50 2.50  max 40.90 27.75 2.56  texture metal-painted  along z  from 0 to 180  thickness 0.05  sides 12  smooth
-arch min 39.20 25.50 3.90  max 40.90 27.75 3.96  texture metal-painted  along z  from 0 to 180  thickness 0.05  sides 12  smooth
-arch min 39.20 25.50 5.30  max 40.90 27.75 5.36  texture metal-painted  along z  from 0 to 180  thickness 0.05  sides 12  smooth
+# Human-scale high-visibility safety-yellow industrial ladder on north face of crane tower (0.56 m clear width)
+ladder min 39.65 26.54 0  max 40.35 26.82 6  facing -90
+box min 39.65 26.44 0  max 40.35 26.48 5.80  texture metal-painted  unseen
+# Side rails (4.5 cm tubes, standing 10 cm off tower face)
+cylinder min 39.68 26.49 0  max 39.725 26.535 6.00  texture safety-yellow  along z  sides 8  smooth
+cylinder min 40.275 26.49 0  max 40.32 26.535 6.00  texture safety-yellow  along z  sides 8  smooth
+# Standoff mounting brackets to tower beams (bottom, middle, top)
+box min 39.68 26.38 0.30  max 39.73 26.50 0.36  texture safety-yellow
+box min 40.27 26.38 0.30  max 40.32 26.50 0.36  texture safety-yellow
+box min 39.68 26.36 2.92  max 39.73 26.50 2.98  texture safety-yellow
+box min 40.27 26.36 2.92  max 40.32 26.50 2.98  texture safety-yellow
+box min 39.68 26.38 5.62  max 39.73 26.50 5.68  texture safety-yellow
+box min 40.27 26.38 5.62  max 40.32 26.50 5.68  texture safety-yellow
+# Extended walkthrough top grab-rails above landing (0.90 m pass-through width)
+cylinder min 39.50 26.49 5.96  max 39.545 26.535 7.04  texture safety-yellow  along z  sides 8  smooth
+cylinder min 40.455 26.49 5.96  max 40.50 26.535 7.04  texture safety-yellow  along z  sides 8  smooth
+cylinder min 39.52 26.49 5.955  max 39.71 26.535 6.00  texture safety-yellow  along x  sides 8  smooth
+cylinder min 40.29 26.49 5.955  max 40.48 26.535 6.00  texture safety-yellow  along x  sides 8  smooth
+cylinder min 39.50 26.32 7.00  max 39.545 26.535 7.045  texture safety-yellow  along y  sides 8  smooth
+cylinder min 40.455 26.32 7.00  max 40.50 26.535 7.045  texture safety-yellow  along y  sides 8  smooth
+# Rungs (3 cm diameter, 0.30 m spacing)
+cylinder min 39.72 26.495 0.285  max 40.28 26.525 0.315  texture safety-yellow  along x  sides 8  smooth
+cylinder min 39.72 26.495 0.585  max 40.28 26.525 0.615  texture safety-yellow  along x  sides 8  smooth
+cylinder min 39.72 26.495 0.885  max 40.28 26.525 0.915  texture safety-yellow  along x  sides 8  smooth
+cylinder min 39.72 26.495 1.185  max 40.28 26.525 1.215  texture safety-yellow  along x  sides 8  smooth
+cylinder min 39.72 26.495 1.485  max 40.28 26.525 1.515  texture safety-yellow  along x  sides 8  smooth
+cylinder min 39.72 26.495 1.785  max 40.28 26.525 1.815  texture safety-yellow  along x  sides 8  smooth
+cylinder min 39.72 26.495 2.085  max 40.28 26.525 2.115  texture safety-yellow  along x  sides 8  smooth
+cylinder min 39.72 26.495 2.385  max 40.28 26.525 2.415  texture safety-yellow  along x  sides 8  smooth
+cylinder min 39.72 26.495 2.685  max 40.28 26.525 2.715  texture safety-yellow  along x  sides 8  smooth
+cylinder min 39.72 26.495 2.985  max 40.28 26.525 3.015  texture safety-yellow  along x  sides 8  smooth
+cylinder min 39.72 26.495 3.285  max 40.28 26.525 3.315  texture safety-yellow  along x  sides 8  smooth
+cylinder min 39.72 26.495 3.585  max 40.28 26.525 3.615  texture safety-yellow  along x  sides 8  smooth
+cylinder min 39.72 26.495 3.885  max 40.28 26.525 3.915  texture safety-yellow  along x  sides 8  smooth
+cylinder min 39.72 26.495 4.185  max 40.28 26.525 4.215  texture safety-yellow  along x  sides 8  smooth
+cylinder min 39.72 26.495 4.485  max 40.28 26.525 4.515  texture safety-yellow  along x  sides 8  smooth
+cylinder min 39.72 26.495 4.785  max 40.28 26.525 4.815  texture safety-yellow  along x  sides 8  smooth
+cylinder min 39.72 26.495 5.085  max 40.28 26.525 5.115  texture safety-yellow  along x  sides 8  smooth
+cylinder min 39.72 26.495 5.385  max 40.28 26.525 5.415  texture safety-yellow  along x  sides 8  smooth
+cylinder min 39.72 26.495 5.685  max 40.28 26.525 5.715  texture safety-yellow  along x  sides 8  smooth
 box min 39 21 6  max 39.1 23 7  texture metal-painted  unseen
 box min 40.9 21 6  max 41 23 7  texture metal-painted  unseen
 box min 39.1 21 6  max 40.9 21.1 7  texture metal-painted  unseen
@@ -1049,9 +1050,9 @@ model lever at 14 -27 0.75  solid none
 box min 13.95 -27.05 0.95  max 14.05 -26.95 1.85  texture metal-painted  unseen
 box min 13.85 -27.15 1.85  max 14.15 -26.85 2.15  texture metal  entity call-station  unseen
 entity call_button  name call-crane  train engine  stop stop-crane-load
-model lever at 40 30 -0.2  solid none
-box min 39.95 29.95 0  max 40.05 30.05 0.9  texture metal-painted  unseen
-box min 39.85 29.85 0.9  max 40.15 30.15 1.2  texture metal  entity call-crane  unseen
+model lever at 35.8 30.0 0  turn 180  solid none
+box min 35.75 29.95 0  max 35.85 30.05 1.1  texture metal-painted  unseen
+box min 35.65 29.85 1.1  max 35.95 30.15 1.4  texture metal  entity call-crane  unseen
 entity call_button  name call-bunker  train engine  stop stop-bunker
 model lever at -37 24 -0.2  solid none
 box min -37.05 23.95 0  max -36.95 24.05 0.9  texture metal-painted  unseen

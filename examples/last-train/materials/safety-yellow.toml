@@ -1,0 +1,5 @@
+# High-visibility industrial safety yellow for ladders and handrails.
+texture = "lamp-yellow"
+glow = 0.08
+light = 0
+surface = "metal"
