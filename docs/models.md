@@ -312,7 +312,7 @@ The server and the players agree within 0.1 mm where another player's boxes are 
 
 A ragdoll is a body that falls, rolls and hangs over edges by itself, as [its hitboxes](#hitboxes) and their joints let it. Nothing in the engine makes anyone fall: when it happens, what it means and how long it takes is up to the scripts of a game.
 
-![Limp bodies at the bottom of a staircase](screenshots/ragdolls.png)
+![Limp bodies on the floor of a room](screenshots/ragdolls.png)
 
 | Function | What it does |
 | --- | --- |
@@ -378,7 +378,7 @@ A player who holds something does the [action](#a-file-about-the-animations) `ho
 
 ## The default player
 
-Crossfire and Showcase use the same default player. It stands about 1.8 metres tall and has 1,498 triangles, 22 bones and one 8 × 1 pixel texture that holds the seven suit colors. The engine’s [license](../LICENSE) covers the model.
+Crossfire, Last Train and Showcase use the same default player. It stands about 1.8 metres tall and has 1,498 triangles, 22 bones and one 8 × 1 pixel texture that holds the seven suit colors. The engine’s [license](../LICENSE) covers the model.
 
 | Animation | Seconds | Repeats | Made for |
 |---|---|---|---|

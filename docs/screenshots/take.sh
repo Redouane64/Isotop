@@ -15,11 +15,11 @@ work=$(mktemp -d)
 trap 'rm -r "$work"' EXIT
 player=crates/model_reduce/tests/heavier/player.glb
 target/debug/examples/heavy_model "$player" 4 "$work/heavy.glb"
-cp -r examples/crossfire examples/game-modes examples/menus examples/showcase examples/test-level examples/last-train "$work"
-target/debug/examples/screenshots examples/showcase examples/test-level examples/menus "$work"
+cp -r examples/crossfire examples/game-modes examples/menus examples/showcase examples/last-train "$work"
+target/debug/examples/screenshots examples/showcase examples/showcase examples/menus "$work"
 # The other players are out of sight, and the crosshair is in front of a wall.
 mkdir "$work/crosshair"
-target/debug/examples/screenshots examples/test-level examples/test-level examples/menus "$work/crosshair"
+target/debug/examples/screenshots examples/crossfire examples/showcase examples/menus "$work/crosshair"
 mv "$work/crosshair/multiplayer.png" "$work/crosshair.png"
 
 cd "$work"
@@ -89,161 +89,151 @@ showcase --output glass-broken.png --position '[3.5, 0.4, 1.75]' --facing -88 --
     { "after": 0, "output": "glass.png", "position": [3.5, 0.4, 1.75], "facing": -88, "pitch": -3 }
 ]'
 
-# From the bunker through the tunnel into the crates.
-shot --folder test-level --output breaking-crate.png --position '[0.2, -9.3, 1.6]' --facing -22 --pitch -14 --moves '[
-    { "seconds": 0.62, "forward": 1, "facing": -63 },
-    { "seconds": 0.87, "forward": 1, "facing": -90 },
-    { "seconds": 2.4, "forward": 1, "facing": 0 },
-    { "seconds": 0.62, "forward": 1, "facing": 10 },
-    { "seconds": 0.1 }
+# Takes the pistol in the armory, and shoots from the firing line at the crates of the range.
+showcase --output breaking-crate.png --position '[27.6, -27.6, 1.8]' --facing 225 --pitch -10 \
+    --start '{ "position": [23.6, -9.8, 1.7], "facing": 180, "pitch": -8 }' --moves '[
+    { "seconds": 0.3 },
+    { "seconds": 0.1, "use": true },
+    { "seconds": 0.3 },
+    { "to": [25.2, -13.2], "seconds": 4 },
+    { "seconds": 0.4, "facing": -90, "pitch": -3 },
+    { "seconds": 0.1, "actions": ["fire"] },
+    { "seconds": 0.25 }
 ]'
 
-shot --folder test-level --output test-level-yard.png --position '[-12.9, -4.3, 2.3]' --facing 24 --pitch 1
-shot --folder test-level --output moving-light.png --position '[-16.4, -6.0, 2.2]' --facing -10 --pitch -8
-shot --folder test-level --output placed-models.png --position '[-3.7, -2.0, 1.5]' --facing 41 --pitch -10
-shot --folder test-level --output moving-models.png --position '[-1.7, -2.3, 1.5]' --facing 33 --pitch 5 --time 0.25
-shot --folder test-level --output model-looks.png --position '[2.1, -2.75, 1.35]' --facing 78 --pitch -10
-shot --folder test-level --output test-level-walkway.png --position '[13.4, 6.9, 5.1]' --facing 208 --pitch -15
-shot --folder test-level --output flooded-tunnel.png --position '[-12.9, -8.3, -1.0]' --facing -90 --pitch -5 --time 2
-shot --folder test-level --output water-above.png --position '[-5.6, -4.4, 2]' --facing -28 --pitch -30 --time 2
-shot --folder test-level --output water-below.png --position '[-13.2, -5.5, -1.9]' --facing -14 --pitch 16 --time 2
-# The player presses the button beside the gate.
-shot --folder test-level --output test-level-bunker.png --position '[-19.4, -3.9, 1.9]' --facing 39 --pitch 0 --moves '[
-    { "seconds": 0.4, "forward": 1, "facing": 90 },
-    { "seconds": 1.1, "forward": 1, "facing": 0 },
-    { "seconds": 0.5 },
-    { "seconds": 0.1, "use": true, "facing": 0, "pitch": -36 },
-    { "seconds": 1 }
-]'
-# The player turns the lamp off, and then opens the door.
-lamp='"position": [1.9, -9.1, 2.5], "facing": 218, "pitch": -12'
-shot --folder test-level --output door-light.png --position '[1.9, -9.1, 2.5]' --facing 218 --pitch -12 \
-    --start '{ "position": [-2.6, -12.8, 1.63], "facing": 180, "pitch": -8 }' --moves '[
+lasttrain() { shot --folder last-train "$@"; }
+lasttrain --output moving-light.png --position '[37.0, -15.6, 0.9]' --facing 47 --pitch -8
+showcase --output placed-models.png --position '[32.8, -7.8, 1.5]' --facing 41 --pitch -10
+showcase --output moving-models.png --position '[34.8, -8.1, 1.5]' --facing 33 --pitch 5 --time 0.25
+showcase --output model-looks.png --position '[38.5, -9.0, 1.45]' --facing 80 --pitch -2
+lasttrain --output flooded-tunnel.png --position '[15.5, -18.5, -3.2]' --facing 0 --pitch -3 --time 2
+lasttrain --output water-above.png --position '[13, -18.5, 2.2]' --facing 0 --pitch -32 --time 2
+lasttrain --output water-below.png --position '[8, -18.5, -2.6]' --facing 0 --pitch 8 --time 2
+# The player turns the lamp of the dark room on.
+lamp='"position": [31.6, -23.2, 2.3], "facing": -20, "pitch": -12'
+showcase --output lamp-on.png --position '[31.6, -23.2, 2.3]' --facing -20 --pitch -12 \
+    --start '{ "position": [38.9, -23.6, 1.7], "facing": 90, "pitch": -18 }' --moves '[
     { "seconds": 0.3 },
     { "seconds": 0.1, "use": true },
-    { "seconds": 0.5, "facing": 148, "pitch": 0 },
-    { "seconds": 0.1, "use": true },
-    { "seconds": 1.5 }
+    { "seconds": 0.6 }
 ]' --also "[
-    { \"after\": 1, \"output\": \"lamp-on.png\", $lamp },
-    { \"after\": 3, \"output\": \"lamp-off.png\", $lamp }
+    { \"after\": 1, \"output\": \"lamp-off.png\", $lamp }
 ]"
-# From the bunker into the yard.
-yard='[
-    { "seconds": 0.45, "forward": 1, "facing": 90 },
-    { "seconds": 1.1, "forward": 1, "facing": 0 },
-    { "seconds": 0.33, "forward": 1, "facing": -40 },
-    { "seconds": 0.5 },
-    { "seconds": 0.9, "forward": 1, "facing": 0 }
-]'
-shot --folder test-level --output third-person-follow.png --camera follow --pitch -6 --moves "$yard"
-shot --folder test-level --output third-person-shoulder.png --camera shoulder --pitch -6 --moves "$yard"
-shot --folder test-level --output players-walk.png --position '[-20.9, -2.2, 1.4]' --facing 140 --pitch -7 \
-    --moves '[{ "seconds": 0.95, "forward": 0.4 }]'
-shot --folder test-level --output players-crouch.png --position '[-20.9, -2.2, 1.4]' --facing 140 --pitch -7 \
-    --moves '[{ "seconds": 1.04, "forward": 1, "duck": true }]'
-shot --folder test-level --output hitboxes.png --show '["hitboxes"]' --position '[-20.9, -2.2, 1.4]' --facing 140 --pitch -7 \
-    --moves '[{ "seconds": 0.95, "forward": 0.4 }]'
-shot --folder test-level --output debug-shapes.png --show '["collision", "hitboxes", "skeletons", "triggers"]' \
-    --position '[30, -14, 3.3]' --facing 42 --pitch -20 --start '{ "position": [31.5, -13, 2.1], "facing": 0 }' \
-    --moves '[{ "seconds": 0.3, "forward": 1 }]'
-# Takes the smaller box of the yard, and turns around with it.
-shot --folder test-level --output carrying.png --position '[-7.3, 1.6, 1.6]' --facing 215 --pitch -8 --moves '[
-    { "seconds": 0.45, "forward": 1, "facing": 90 },
-    { "seconds": 1.1, "forward": 1, "facing": 0 },
-    { "seconds": 0.33, "forward": 1, "facing": -40 },
-    { "seconds": 0.5 },
-    { "seconds": 0.55, "forward": 1, "facing": 0 },
+# The player opens the door of the annex from the armory, and steps aside.
+showcase --output door-light.png --position '[25.6, -8.6, 1.8]' --facing 112 --pitch -10 \
+    --start '{ "position": [24.8, -7.2, 1.7], "facing": 90 }' --moves '[
     { "seconds": 0.3 },
-    { "seconds": 0.1, "facing": 0, "pitch": -45, "use": true },
-    { "seconds": 0.8, "facing": 70, "pitch": -10 }
+    { "seconds": 1, "forward": 1, "facing": 90 },
+    { "seconds": 0.1, "use": true },
+    { "to": [23.1, -6.1], "seconds": 2 },
+    { "seconds": 0.5, "facing": 60 }
 ]'
-shot --folder test-level --output held-item.png --position '[-23.2, -1.0, 1.6]' --facing 157 --pitch -6 --moves '[
+# A few steps into the hall.
+hall='[{ "seconds": 1.2, "forward": 1 }, { "seconds": 0.4 }]'
+showcase --output third-person-follow.png --camera follow --pitch -6 --moves "$hall"
+showcase --output third-person-shoulder.png --camera shoulder --pitch -6 --moves "$hall"
+showcase --output players-walk.png --position '[7.2, -1.4, 1.4]' --facing 150 --pitch -7 \
+    --moves '[{ "seconds": 0.95, "forward": 0.4 }]'
+showcase --output players-crouch.png --position '[7.2, -1.4, 1.4]' --facing 150 --pitch -7 \
+    --moves '[{ "seconds": 1.04, "forward": 1, "duck": true }]'
+showcase --output hitboxes.png --show '["hitboxes"]' --position '[7.2, -1.4, 1.4]' --facing 150 --pitch -7 \
+    --moves '[{ "seconds": 0.95, "forward": 0.4 }]'
+# In the lab, between the teleporter and the square with half the gravity.
+showcase --output debug-shapes.png --show '["collision", "hitboxes", "skeletons", "triggers"]' \
+    --position '[35.9, -14.6, 2.8]' --facing -87 --pitch -22 --start '{ "position": [36.0, -20.6, 1.7], "facing": 90 }' \
+    --moves '[{ "seconds": 0.35, "forward": 0.4 }]'
+# Takes one of the small crates of the rail yard, and turns around with it.
+lasttrain --output carrying.png --position '[3.9, 1.8, 1.6]' --facing 115 --pitch -3 \
+    --start '{ "position": [2.2, 4.4, 1.7], "facing": 40, "pitch": -45 }' --moves '[
+    { "seconds": 0.3 },
+    { "seconds": 0.1, "use": true },
+    { "seconds": 0.4 },
+    { "seconds": 0.8, "facing": -20, "pitch": -5 }
+]'
+# Takes the wrench from its board in the armory, and turns around.
+showcase --output held-item.png --position '[25.2, -9.4, 1.6]' --facing 157 --pitch -6 \
+    --start '{ "position": [23.4, -8.4, 1.7], "facing": 180, "pitch": -5 }' --moves '[
     { "seconds": 0.3, "facing": 180, "pitch": -5 },
     { "seconds": 0.1, "use": true },
     { "seconds": 0.6 },
     { "seconds": 0.5, "facing": -10 }
 ]'
-shot --folder test-level --output view-script.png --moves '[
-    { "seconds": 0.5, "forward": 1, "facing": 90 },
+# Still running through the hall.
+showcase --output view-script.png --moves '[
     { "seconds": 0.5 },
-    { "seconds": 1.1, "forward": 1, "facing": 0 }
+    { "seconds": 0.8, "forward": 1, "facing": -12 }
 ]'
-# Takes a grenade in the bunker, throws it into the yard, and waits until it bursts.
-shot --folder test-level --output weapon.png --start '{ "position": [-24.8, -4.1, 1.7], "facing": 180, "pitch": -8 }' --moves '[
+# Takes a grenade in the armory, throws it from the way onto the range, and waits until it bursts.
+showcase --output weapon.png --start '{ "position": [23.6, -12.5, 1.7], "facing": 180, "pitch": -8 }' --moves '[
     { "seconds": 0.3 },
     { "seconds": 0.1, "use": true },
     { "seconds": 0.3 },
-    { "seconds": 1.2, "forward": 1, "facing": 90, "pitch": 0 },
-    { "seconds": 0.5 },
-    { "seconds": 1.1, "forward": 1, "facing": 0 },
-    { "seconds": 0.2 },
-    { "seconds": 0.33, "forward": 1, "facing": -40 },
-    { "seconds": 0.5 },
-    { "seconds": 1.0, "forward": 1, "facing": -15 },
-    { "seconds": 1.6, "forward": 1, "facing": 35 },
-    { "seconds": 0.55, "forward": 1, "facing": 20 },
-    { "seconds": 0.6, "facing": 209, "pitch": -7 },
+    { "to": [23.2, -15], "seconds": 4 },
+    { "seconds": 0.4, "facing": -80, "pitch": 5 },
     { "seconds": 0.1, "actions": ["fire"] },
-    { "seconds": 3.14, "pitch": -3 }
+    { "seconds": 3.14 }
 ]'
-# A light with a battery in the tunnel of the small railway, before its train comes.
-shot --folder test-level --output flashlight.png --start '{ "position": [20, -38.3, 1.7], "facing": 180 }' --moves '[
+# A light with a battery in the dark room.
+showcase --output flashlight.png --start '{ "position": [37.8, -24, 1.7], "facing": 180 }' --moves '[
     { "seconds": 0.4 },
     { "seconds": 0.1, "actions": ["flashlight"] },
-    { "seconds": 15 }
+    { "seconds": 5 }
 ]'
-# From the bunker through the yard, and halfway up.
-shot --folder test-level --output ladder.png --position '[11.2, 2.6, 2.75]' --facing 57 --pitch -3 --moves '[
-    { "seconds": 0.45, "forward": 1, "facing": 90 },
-    { "seconds": 1.1, "forward": 1, "facing": 0 },
-    { "seconds": 0.33, "forward": 1, "facing": -40 },
-    { "seconds": 0.5 },
-    { "seconds": 3.49, "forward": 1, "facing": 0 },
-    { "seconds": 0.5 },
-    { "seconds": 0.82, "forward": 1, "facing": 90, "pitch": 20 },
+# Halfway up the west ladder of the courtyard. Crossfire has a ladder that shows, and the
+# default player.
+crossfire --output ladder.png --position '[-8.9, -8.7, 2.3]' --facing -140 --pitch 0 \
+    --start '{ "position": [-11.38, -9.9, 1.7], "facing": -90 }' --moves '[
+    { "seconds": 0.4, "forward": 1, "facing": -90, "pitch": 20 },
     { "seconds": 0.3 }
 ]'
 
-# The player stands across a stair and looks down, and on a ramp and looks up.
-shot --folder test-level --output feet-stairs.png --position '[-10.6, 3.6, 2.2]' --facing 90 --pitch -14 \
-    --start '{ "position": [-10.95, 6.4, 3.3], "facing": -90 }' --moves '[
+# The player stands across the edge of the reactor's base and looks down, and on the west
+# ramp of Crossfire's courtyard and looks up. Showcase has no stairs or ramps.
+showcase --output feet-stairs.png --position '[26.1, -3.4, 1.0]' --facing 90 --pitch -6 \
+    --start '{ "position": [26.1, -0.7, 1.9], "facing": -90 }' --moves '[
     { "seconds": 1, "facing": -75, "pitch": -35 }
 ]'
-shot --folder test-level --output feet-ramp.png --position '[6.5, -0.2, 1.6]' --facing 90 --pitch -8 \
-    --start '{ "position": [6.5, 3, 2.5], "facing": -90 }' --moves '[
+crossfire --output feet-ramp.png --position '[-20.6, -16.9, 2.55]' --facing 170 --pitch -4 \
+    --start '{ "position": [-22.9, -16.4, 3.9], "facing": -90 }' --moves '[
     { "seconds": 1, "facing": -60, "pitch": 40 }
 ]'
 
-# The player rides over the hill of the train loop, and goes there through its door.
-shot --folder test-level --output curved-path.png --position '[36, -37, 4]' --facing 27 --pitch -8 \
-    --start '{ "position": [25.5, -17.4, 2], "facing": -90 }' --moves '[
-    { "seconds": 0.5, "forward": 1, "facing": -90 },
-    { "seconds": 19.7 }
+# The player takes the controls of the engine, and drives from the station round to the
+# bend of the rail yard. The picture is from the walkway.
+lasttrain --output curved-path.png --position '[-3, 14.3, 5.7]' --facing -78 --pitch -24 \
+    --start '{ "position": [7.5, -34, 2.65], "facing": 0, "pitch": -80 }' --moves '[
+    { "seconds": 0.8 },
+    { "seconds": 0.1, "use": true },
+    { "seconds": 24, "forward": 1, "pitch": 0 }
 ]'
-shot --folder test-level --output swinging-door.png --position '[28, -11.2, 2.1]' --facing -115 --pitch -4 \
-    --start '{ "position": [26, -11.6, 2], "facing": -90 }' --moves '[
-    { "seconds": 0.95, "forward": 1, "facing": -90 },
+# The player opens the grate on the walkway with the use key, and steps aside.
+lasttrain --output swinging-door.png --position '[1.5, 16.3, 5.0]' --facing 127 --pitch -3 \
+    --start '{ "position": [0.2, 17.0, 5.7], "facing": 95, "pitch": -40 }' --moves '[
+    { "seconds": 0.3 },
+    { "seconds": 0.1, "use": true },
+    { "seconds": 0.6 },
+    { "to": [4.5, 15.5], "seconds": 3 },
     { "seconds": 0.3 }
 ]'
 
-# Limp bodies that look like the player, who throws them down the stairs with a button.
-shot --folder test-level --output ragdolls.png --position '[-12.7, 3.0, 2.2]' --facing 67 --pitch -13 \
-    --start '{ "position": [-7.5, 6.9, 4.9], "facing": -90, "pitch": -25 }' --moves '[
+# Limp bodies that look like the player, who throws them into the lab with the button on
+# its east wall, from another place each time.
+showcase --output ragdolls.png --position '[34.0, -17.6, 2.5]' --facing 48 --pitch -17 \
+    --start '{ "position": [38.8, -13, 1.7], "facing": 0, "pitch": -18 }' --moves '[
     { "seconds": 0.3 },
-    { "seconds": 0.1, "facing": -90, "pitch": -25 }, { "seconds": 0.1, "use": true, "facing": -90, "pitch": -25 }, { "seconds": 0.8, "facing": -90, "pitch": -25 },
-    { "seconds": 0.12, "forward": 0.5, "facing": 180 }, { "seconds": 0.1, "facing": -112, "pitch": -22 }, { "seconds": 0.1, "use": true, "facing": -112, "pitch": -22 }, { "seconds": 0.8, "facing": -112, "pitch": -22 },
-    { "seconds": 0.24, "forward": 0.5, "facing": 0 }, { "seconds": 0.1, "facing": -70, "pitch": -22 }, { "seconds": 0.1, "use": true, "facing": -70, "pitch": -22 }, { "seconds": 0.8, "facing": -70, "pitch": -22 },
-    { "seconds": 0.1, "forward": 0.5, "facing": 90 }, { "seconds": 0.1, "facing": -90, "pitch": -25 }, { "seconds": 0.1, "use": true, "facing": -90, "pitch": -25 }, { "seconds": 0.8, "facing": -90, "pitch": -25 },
-    { "seconds": 0.14, "forward": 0.5, "facing": 180 }, { "seconds": 0.1, "facing": -122, "pitch": -20 }, { "seconds": 0.1, "use": true, "facing": -122, "pitch": -20 }, { "seconds": 0.8, "facing": -122, "pitch": -20 },
-    { "seconds": 0.26, "forward": 0.5, "facing": 0 }, { "seconds": 0.1, "facing": -60, "pitch": -20 }, { "seconds": 0.1, "use": true, "facing": -60, "pitch": -20 }, { "seconds": 0.8, "facing": -60, "pitch": -20 },
-    { "seconds": 0.1, "forward": 0.5, "facing": 180 }, { "seconds": 0.1, "facing": -90, "pitch": -25 }, { "seconds": 0.1, "use": true, "facing": -90, "pitch": -25 }, { "seconds": 0.8, "facing": -90, "pitch": -25 },
-    { "seconds": 5, "facing": -120, "pitch": -10 }
+    { "seconds": 0.1, "use": true }, { "seconds": 0.8 },
+    { "to": [38.8, -12.3], "seconds": 2 }, { "seconds": 0.1, "facing": -32, "pitch": -18 }, { "seconds": 0.1, "use": true }, { "seconds": 0.8 },
+    { "to": [38.8, -13.7], "seconds": 2 }, { "seconds": 0.1, "facing": 32, "pitch": -18 }, { "seconds": 0.1, "use": true }, { "seconds": 0.8 },
+    { "to": [38.8, -12], "seconds": 2 }, { "seconds": 0.1, "facing": -42, "pitch": -15 }, { "seconds": 0.1, "use": true }, { "seconds": 0.8 },
+    { "to": [38.8, -14], "seconds": 2 }, { "seconds": 0.1, "facing": 42, "pitch": -15 }, { "seconds": 0.1, "use": true }, { "seconds": 0.8 },
+    { "to": [38.8, -13], "seconds": 2 }, { "seconds": 0.1, "facing": 0, "pitch": -18 }, { "seconds": 0.1, "use": true }, { "seconds": 0.8 },
+    { "seconds": 5, "facing": 200, "pitch": -10 }
 ]'
 
-# The player looks through the camera on the wall, which they control.
-shot --folder test-level --output wall-camera.png \
-    --start '{ "position": [19, 1.7, 4.9], "facing": -90, "pitch": -10 }' --moves '[
+# The player looks through the camera on the far wall of the range, from the screen on
+# the firing line.
+showcase --output wall-camera.png \
+    --start '{ "position": [28.6, -12.7, 1.7], "facing": -90, "pitch": -10 }' --moves '[
     { "seconds": 0.3 }, { "seconds": 0.1, "use": true }, { "seconds": 0.6 }
 ]'
 
@@ -251,7 +241,7 @@ menu() { "$editor" screenshot-menu --renderer gl "$@" >/dev/null; }
 menu --folder menus --menu main --output menu-main.png
 menu --folder menus --menu controls --output menu-controls.png
 menu --folder menus --menu servers --output menu-servers.png
-menu --folder test-level --menu pause --output menu-pause.png
+menu --folder showcase --menu pause --output menu-pause.png
 
 "$editor" create-project --folder my-game --author "Ada Lovelace" >/dev/null
 shot --folder my-game --output new-project.png --position '[-4.6, -3.4, 2.2]' --facing 35 --pitch -8
@@ -260,11 +250,11 @@ shot --folder my-game --output new-project.png --position '[-4.6, -3.4, 2.2]' --
     --output model.png >/dev/null
 "$editor" screenshot-model --folder showcase --model models/plant.glb --renderer gl \
     --animation sway --at 0.25 --output skeleton.png >/dev/null
-"$editor" screenshot-model --folder test-level --model models/player.glb --renderer gl \
+"$editor" screenshot-model --folder showcase --model models/player.glb --renderer gl \
     --animation idle --at 0 --facing 115 --pitch -4 --output player.png >/dev/null
-"$editor" screenshot-model --folder test-level --model models/player.glb --renderer gl \
+"$editor" screenshot-model --folder showcase --model models/player.glb --renderer gl \
     --animation run --at 0.1 --facing 150 --pitch -4 --output player-run.png >/dev/null
-"$editor" screenshot-model --folder test-level --model models/player.glb --renderer gl --hitboxes \
+"$editor" screenshot-model --folder showcase --model models/player.glb --renderer gl --hitboxes \
     --animation run --at 0.1 --facing 150 --pitch -4 --output hitboxes-run.png >/dev/null
 
 # models/player.glb is a character without saying so.

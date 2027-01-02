@@ -1,0 +1,53 @@
+# When feet touch the ground. docs/models.md explains this file.
+
+# Players walk faster than this animation was made for. With a sound for each foot,
+# they would be heard more often than when they run.
+[moves.walk]
+events = [{ at = 0.0, sound = "footstep-walk" }]
+
+[moves.run]
+events = [
+    { at = 0.0, sound = "footstep" },
+    { at = 0.3, sound = "footstep-right" },
+]
+
+# What the hands do while the player carries something, or holds an item.
+[actions.carry]
+bones = ["upper_arm.L", "upper_arm.R"]
+repeats = true
+
+[actions.hold]
+bones = ["upper_arm.R"]
+repeats = true
+
+# What the hands do with a weapon.
+[actions.fire]
+bones = ["upper_arm.R"]
+fade = 0.05
+
+[actions.swing]
+bones = ["upper_arm.R"]
+fade = 0.05
+
+[actions.throw]
+bones = ["upper_arm.R"]
+fade = 0.05
+
+[actions.reload]
+bones = ["upper_arm.L", "upper_arm.R"]
+
+# Players look where they aim. An arm that an action moves, such as to hold an item,
+# follows all the way, and other arms only with the chest.
+[[adjust]]
+kind = "aim"
+front = "head"
+bones = { spine = 0.2, chest = 0.2, neck = 0.2, head = 0.4 }
+acting = { "upper_arm.L" = 0.6, "upper_arm.R" = 0.6 }
+
+# They stand with each foot on the ground below it.
+[[adjust]]
+kind = "feet"
+legs = [
+    ["thigh.L", "shin.L", "foot.L", "toe.L"],
+    ["thigh.R", "shin.R", "foot.R", "toe.R"],
+]
