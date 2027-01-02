@@ -509,13 +509,13 @@ impl<'a> Restorer<'a> {
         self.has_shapes = with_shapes.copied().collect();
 
         let wrong_name = |_| Error::BadSave("the name of its music is wrong");
-        let mut music: Vec<(EntityId, Track)> = Vec::new();
+        let (mut music, mut playing) = (Vec::new(), HashSet::new());
         for one in &saved.world.music {
             let track = Track::new(&one.track).map_err(wrong_name)?;
             let Some(id) = self.there(one.entity) else {
                 continue;
             };
-            if music.iter().any(|(other, _)| *other == id) {
+            if !playing.insert(id) {
                 return Err(Error::BadSave("an entity plays its music twice"));
             }
             music.push((id, track));
