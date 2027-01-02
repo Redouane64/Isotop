@@ -31,7 +31,7 @@ use crate::packs::mistake_in;
 use crate::used_files::find_used_files;
 
 /// Warnings after one change.
-const MAX_WARNINGS: usize = 20;
+pub const MAX_WARNINGS: usize = 20;
 /// Files that write-files takes at once.
 const MAX_WRITTEN: usize = 50;
 
